@@ -1,6 +1,6 @@
 # Änderungen
 
-## In Arbeit
+## 0.27.4
 
 - Ein separater Prüfentwurf ersetzt Personenkennungen durch neutrale Bezeichnungen und enthält eine allgemeine Betriebsdokumentation. Ein lokaler Pre-Push-Hook prüft die Git-Historie mit Gitleaks.
 
