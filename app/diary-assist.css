@@ -1,0 +1,15 @@
+.diary-assist { display:grid; gap:.75rem; min-width:0; color:inherit; }
+.diary-assist > *, .diary-assist fieldset > * { min-width:0; }
+.diary-assist h3,.diary-assist h4,.diary-assist p { margin:0; }
+.diary-assist h3,.diary-assist h4,.diary-assist legend { font-weight:650; }
+.diary-assist .assist-row { display:flex; flex-wrap:wrap; gap:.65rem; align-items:center; justify-content:space-between; }
+.diary-assist label:not(.assist-check) { display:grid; gap:.25rem; }
+.diary-assist .assist-check { display:flex; align-items:center; gap:.6rem; min-height:2.75rem; }
+.diary-assist input:not([type=checkbox]),.diary-assist select,.diary-assist textarea { border:1px solid var(--border); border-radius:.6rem; background:var(--background); color:inherit; padding:.55rem; width:100%; min-width:0; }
+.diary-assist textarea { min-height:4rem; }
+.diary-assist button,.diary-assist-trigger { min-height:2.75rem; border:1px solid var(--border); border-radius:.65rem; padding:.45rem .8rem; color:inherit; background:var(--card); cursor:pointer; }
+.diary-assist button:disabled { opacity:.55; cursor:default; }
+.diary-assist fieldset,.diary-assist .assist-result article { border:1px solid var(--border); border-radius:.75rem; padding:.75rem; display:grid; gap:.55rem; }
+.diary-assist details { overflow-wrap:anywhere; }
+.diary-assist summary { cursor:pointer; padding:.6rem 0; }
+.diary-assist .assist-result { display:grid; gap:.65rem; overflow-wrap:anywhere; }

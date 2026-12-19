@@ -1,0 +1,17 @@
+#!/bin/sh
+# Scan every commit reachable from each ref being pushed. Do not print secret values.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo 'Push abgebrochen: Gitleaks fehlt. Siehe docs/veroeffentlichung.md.' >&2
+  exit 1
+fi
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$local_sha" in
+    *[!0]*) ;;
+    *) continue ;;
+  esac
+  echo "Prüfe Git-Historie für $local_ref auf Secrets ..." >&2
+  if ! gitleaks git --no-banner --redact --log-opts="$local_sha" .; then
+    echo 'Push abgebrochen: Secret-Scan fehlgeschlagen oder Treffer gefunden.' >&2
+    exit 1
+  fi
+done
