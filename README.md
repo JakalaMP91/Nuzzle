@@ -18,7 +18,7 @@ Mit Node.js ab 22.13 im Projektverzeichnis `npm ci` und anschließend `npm run d
 
 Der optionale Browsertest benötigt ein für Node erreichbares Playwright-Paket und Chrome. Bei Bedarf Playwright separat mit `npm install --no-save --package-lock=false playwright` bereitstellen. Für Microsoft Edge die Umgebungsvariable `BROWSER_CHANNEL` auf `msedge` setzen. Der Test bündelt die React-Oberfläche direkt und fängt alle Netzwerkanfragen ab. Er ersetzt keinen Test des installierten Workers oder der Geräteanmeldung.
 
-Die [Projektregeln](AGENTS.md) beschreiben lokale Commits und Release-Tags. Für die Weiterarbeit siehe [Architektur](docs/architektur.md), [Deployment](docs/deployment.md), [Cloudflare-Einrichtung](docs/cloudflare-einrichtung.md) und [Push](docs/push-benachrichtigungen.md). Git sichert den Quellcode. Haushaltsdaten benötigen eine eigene Sicherung.
+Die [Projektregeln](AGENTS.md) beschreiben lokale Commits und Release-Tags. Das [Briefing für Hermes und andere Agents](HERMES.md) erklärt den gemeinsamen Ablauf und den Umgang mit der produktiven Installation. Für die Weiterarbeit siehe [Architektur](docs/architektur.md), [Deployment](docs/deployment.md), [Cloudflare-Einrichtung](docs/cloudflare-einrichtung.md) und [Push](docs/push-benachrichtigungen.md). Git sichert den Quellcode. Haushaltsdaten benötigen eine eigene Sicherung.
 
 Hinweise zum Secret-Scan vor einem Push stehen unter [Veröffentlichung und Datenschutz](docs/veroeffentlichung.md).
 
