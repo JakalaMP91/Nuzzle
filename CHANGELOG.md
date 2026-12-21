@@ -1,5 +1,9 @@
 # Änderungen
 
+## In Arbeit
+
+- Optionale, serverseitige und ausschließlich lesende Home-Assistant-Zustands-API mit Access-Prüfung und expliziter Entity-Freigabe ergänzt; standardmäßig deaktiviert.
+
 ## 0.27.4
 
 - Ein separater Prüfentwurf ersetzt Personenkennungen durch neutrale Bezeichnungen und enthält eine allgemeine Betriebsdokumentation. Ein lokaler Pre-Push-Hook prüft die Git-Historie mit Gitleaks.

@@ -81,6 +81,10 @@ Kaffee nutzt einen eigenen Datensatz in `coffee_collection` und eine eigene Revi
 
 Rezept- und Aufgabenbilder werden über `app/api/household-image/` und `lib/household-images.ts` separat in D1 gespeichert. Der gemeinsame Datensatz ohne Bilder ist auf 1,5 MB begrenzt. Bestehende Browserdaten und alte Datenstrukturen müssen bei Änderungen kompatibel bleiben. Nicht mehr verwendete Bilddaten werden derzeit nicht automatisch entfernt. Technische Sync-Ereignisse bleiben im Browser und können in den Einstellungen heruntergeladen werden.
 
+## Home Assistant (in Arbeit)
+
+`GET /api/home-assistant/states` prüft die bestehende Access-Identität und liest ausschließlich serverseitig freigegebene Entity-Zustände einzeln. Ohne vollständige ausdrückliche Konfiguration bleibt der Endpunkt geschlossen. Er gibt nur Entity-ID und Zustand zurück, keine Attribute; Fehler werden nicht zwischengespeichert und geben keine Zugangsdaten preis. Weiterleitungen sind gesperrt. Es gibt keine Oberfläche, Steuerung, Push oder Speicherung. Die Konfiguration und Sicherheitsgrenzen stehen in der README.
+
 ## Identität, Import und Push
 
 Cloudflare Access schützt den Worker. `lib/household-auth.ts` prüft zusätzlich das signierte Access-Token und den zugelassenen Nutzer für geschützte APIs. Die Benutzerzuordnung liegt in `lib/household-identity.ts`. Access-Einstellungen und erlaubte Konten nicht aus dem Code ableiten oder verändern, ohne die bestehende Konfiguration zu prüfen.

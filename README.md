@@ -22,6 +22,12 @@ Die [Projektregeln](AGENTS.md) beschreiben lokale Commits und Release-Tags. Das 
 
 Hinweise zum Secret-Scan vor einem Push stehen unter [Veröffentlichung und Datenschutz](docs/veroeffentlichung.md).
 
+## Optionale Home-Assistant-Schnittstelle (in Arbeit)
+
+Die standardmäßig deaktivierte Route `GET /api/home-assistant/states` benötigt die bestehende, serverseitig verifizierte Cloudflare-Access-Anmeldung. Zum ausdrücklichen Aktivieren müssen serverseitig `HA_ENABLED` auf `true`, `HA_URL` auf den HTTPS-Ursprung von Home Assistant ohne Pfad, `HA_TOKEN` auf einen geeigneten Zugangstoken und `HA_ALLOWED_ENTITIES` auf eine kommaseparierte Liste von höchstens 50 Entity-IDs gesetzt werden. Werte und insbesondere Tokens und reale Entity-IDs gehören nicht in Git oder den Browser. Fehlende oder ungültige Konfiguration schließt die Route. Sie ruft nur die konfigurierten IDs einzeln ab und liefert jeweils `entity_id` und `state`; Anfrageparameter können die Liste nicht erweitern. Ein Fehler einer Entity führt zu einem Fehler der gesamten Anfrage. Keine Oberfläche, Steuerung, Benachrichtigung oder Speicherung ist enthalten.
+
+Die Nuzzle-Allowlist beschränkt nur diese Route, nicht die Berechtigungen des Home-Assistant-Kontos oder Tokens außerhalb von Nuzzle. Ein dediziertes möglichst eingeschränktes Konto und ein sicher erreichbarer HTTPS-Endpunkt sind erforderlich; vorher Erreichbarkeit, TLS, Rechte und Access-Schutz prüfen. Diese Grundlage wurde nicht mit einer realen Home-Assistant-Installation oder Cloudflare-Umgebung getestet und aktiviert selbst keine Konfiguration.
+
 ## Lokale Daten und Wiederherstellung
 
 Wenn Nuzzle länger als 15 Sekunden beim Start hängen bleibt, versucht die App im Vordergrund und bei bestehender Verbindung einmal neu zu laden. Bei einem weiteren Hänger bietet sie **Nuzzle neu laden** und zeigt die App-Version an. Das gilt auch bei blockierten CSS- oder JavaScript-Dateien.

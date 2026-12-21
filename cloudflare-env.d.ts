@@ -6,6 +6,10 @@ declare namespace Cloudflare {
     NEST_ACCESS_AUDIENCE?: string;
     NEST_ALLOWED_EMAILS?: string;
     NEST_COMMENT_AUTHORS?: string;
+    HA_ENABLED?: string;
+    HA_URL?: string;
+    HA_TOKEN?: string;
+    HA_ALLOWED_ENTITIES?: string;
     NEST_VAPID_PUBLIC_KEY?: string;
     NEST_VAPID_PRIVATE_KEY?: string;
     NEST_VAPID_SUBJECT?: string;
