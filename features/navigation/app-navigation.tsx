@@ -1,7 +1,7 @@
-import { BookOpen, ClipboardCheck, HouseHeart, ShoppingBasket, NotebookPen, Coffee as CoffeeIcon } from "lucide-react";
+import { BookOpen, ClipboardCheck, HouseHeart, ShoppingBasket, NotebookPen, Coffee as CoffeeIcon, Box } from "lucide-react";
 import { MobileNavigation } from "@/components/mobile-navigation";
 
-export type View = "home" | "shopping" | "recipes" | "tasks" | "settings" | "coffee" | "diary";
+export type View = "home" | "shopping" | "recipes" | "tasks" | "settings" | "coffee" | "diary" | "dashboard3d";
 
 export function AppNav({
   view,
@@ -76,6 +76,7 @@ export function AppNav({
             <CoffeeIcon />
             <span>Kaffee</span>
           </button>
+          <button className={`rail-link ${view === "dashboard3d" ? "rail-link--active" : ""}`} onClick={() => setView("dashboard3d")} type="button"><Box /><span>3D Zuhause</span></button>
         </nav>
       </aside>
       <MobileNavigation active={view}>
@@ -136,6 +137,7 @@ export function AppNav({
           <CoffeeIcon />
           <span>Kaffee</span>
         </button>
+        <button className={view === "dashboard3d" ? "active" : ""} aria-current={view === "dashboard3d" ? "page" : undefined} onClick={() => setView("dashboard3d")} type="button"><Box /><span>3D Zuhause</span></button>
       </MobileNavigation>
     </>
   );

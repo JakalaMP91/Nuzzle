@@ -34,6 +34,7 @@ import { HomeOverview } from "@/features/home/home-overview";
 import { ActionToastView, useActionToast } from "@/features/shared/action-toast";
 import { useDetailRefresh } from "@/features/shared/use-detail-refresh";
 import { useHouseholdIdentity } from "@/features/shared/use-household-identity";
+import { DashboardArea } from "@/features/dashboard3d/dashboard-area";
 
 export default function Home() {
   const [coffeeSettingsTarget, setCoffeeSettingsTarget] = useState<HTMLDivElement | null>(null);
@@ -534,6 +535,7 @@ export default function Home() {
             />
           )}
 
+          {view === "dashboard3d" && <DashboardArea />}
           {view === "shopping" && shopping.surface}
           {view === "recipes" && recipesFeature.surface}
           {view === "tasks" && tasksFeature.surface}

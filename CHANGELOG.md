@@ -2,6 +2,7 @@
 
 ## In Arbeit
 
+- Lokale 3D-Zuhause-Ansicht mit auswählbarem GLB, Navigation und ausschließlich lesender Zustandsliste ergänzt; kein Modell und keine privaten Zuordnungen im Repository.
 - Optionale, serverseitige und ausschließlich lesende Home-Assistant-Zustands-API mit Access-Prüfung, expliziter Entity-Freigabe und ausschließlich privater VPC-Service-Bindung ergänzt; standardmäßig deaktiviert.
 
 ## 0.27.4

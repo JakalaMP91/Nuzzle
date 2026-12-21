@@ -83,7 +83,7 @@ Rezept- und Aufgabenbilder werden über `app/api/household-image/` und `lib/hous
 
 ## Home Assistant (in Arbeit)
 
-`GET /api/home-assistant/states` prüft die bestehende Access-Identität und liest ausschließlich serverseitig freigegebene Entity-Zustände einzeln über die Bindung `HA_VPC` an einen Cloudflare VPC Service. Es gibt keinen Rückfall auf öffentlichen Fetch; ohne vollständige ausdrückliche Konfiguration oder Bindung bleibt der Endpunkt geschlossen. Er gibt nur Entity-ID und Zustand zurück, keine Attribute; Fehler werden nicht zwischengespeichert und geben keine Zugangsdaten preis. Weiterleitungen sind gesperrt. Es gibt keine Oberfläche, Steuerung, Push oder Speicherung. Die Konfiguration und Sicherheitsgrenzen stehen in der README.
+`GET /api/home-assistant/states` prüft die bestehende Access-Identität und liest ausschließlich serverseitig freigegebene Entity-Zustände einzeln über die Bindung `HA_VPC` an einen Cloudflare VPC Service. Es gibt keinen Rückfall auf öffentlichen Fetch; ohne vollständige ausdrückliche Konfiguration oder Bindung bleibt der Endpunkt geschlossen. Er gibt nur Entity-ID und Zustand zurück, keine Attribute; Fehler werden nicht zwischengespeichert und geben keine Zugangsdaten preis. Weiterleitungen sind gesperrt. Der Bereich `features/dashboard3d` zeigt die Zustände ausschließlich lesend neben einem im Browser ausgewählten GLB-Modell; es gibt keine räumliche Zuordnung, Steuerung, Push oder Speicherung. Three.js wird bei Modellauswahl dynamisch geladen. Externe Modellressourcen werden abgewiesen. Die Konfiguration und Sicherheitsgrenzen stehen in der README.
 
 ## Identität, Import und Push
 

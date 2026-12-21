@@ -28,7 +28,7 @@ export function readHouseholdUI() {
   const ui = record(parsed) ? parsed : {};
   const queries = record(ui.queries) ? ui.queries : {};
   const comments = record(ui.readTaskComments) ? ui.readTaskComments : {};
-  const views = ["home", "shopping", "recipes", "tasks", "settings", "diary", "coffee"] as const;
+  const views = ["home", "shopping", "recipes", "tasks", "settings", "diary", "coffee", "dashboard3d"] as const;
   const sortModes = ["custom", "alphabetical", "chronological"] as const;
   const recipeSorts = ["alphabetical", "chronological"] as const;
   const taskViews = ["board", "calendar"] as const;

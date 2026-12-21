@@ -1,0 +1,67 @@
+"use client";
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+type Actions = { zoom: (factor: number) => void; reset: () => void };
+export default function ModelViewer({ file }: { file: File }) {
+  const host = useRef<HTMLDivElement>(null);
+  const actions = useRef<Actions | null>(null);
+  const [status, setStatus] = useState('Modell wird geladen …');
+  useEffect(() => {
+    const container = host.current;
+    if (!container) return;
+    let cancelled = false;
+    let renderer: THREE.WebGLRenderer;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true }); }
+    catch { queueMicrotask(() => { if (!cancelled) setStatus('3D-Darstellung nicht verfügbar. WebGL im Browser prüfen.'); }); return () => { cancelled = true; }; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setClearColor(0xd9e0db);
+    container.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8c83, 2.3));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.1); sun.position.set(6, 12, 8); scene.add(sun);
+    const camera = new THREE.PerspectiveCamera(42, 1, .01, 10000);
+    const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.screenSpacePanning = true;
+    const resize = () => { const w = container.clientWidth, h = container.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); } };
+    const observer = new ResizeObserver(resize); observer.observe(container); resize();
+    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier(url => { if (!url.startsWith('blob:') && !url.startsWith('data:')) throw new Error('External model resources are not supported'); return url; });
+    const loader = new GLTFLoader(manager);
+
+    void file.arrayBuffer().then(buffer => new Promise<THREE.Group>((resolve, reject) => loader.parse(buffer, '', gltf => resolve(gltf.scene), reject))).then(model => {
+      if (cancelled) { disposeModel(model); return; }
+      scene.add(model);
+      const box = new THREE.Box3().setFromObject(model);
+      if (box.isEmpty()) throw new Error('Empty model');
+      const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+      const radius = Math.max(size.length() / 2, .01), fov = THREE.MathUtils.degToRad(camera.fov);
+      const limitingFov = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * camera.aspect));
+      const distance = radius / Math.sin(limitingFov / 2) * 1.15;
+      camera.near = Math.max(radius / 1000, .001); camera.far = distance + radius * 10; camera.updateProjectionMatrix();
+      camera.position.copy(center).add(new THREE.Vector3(1, .9, 1).normalize().multiplyScalar(distance));
+      controls.target.copy(center); controls.minDistance = radius * .08; controls.maxDistance = radius * 30; controls.update();
+      const initialPosition = camera.position.clone(), initialTarget = center.clone();
+      actions.current = { zoom: factor => { const offset = camera.position.clone().sub(controls.target).multiplyScalar(factor).clampLength(controls.minDistance, controls.maxDistance); camera.position.copy(controls.target).add(offset); controls.update(); }, reset: () => { controls.target.copy(initialTarget); camera.position.copy(initialPosition); controls.update(); } };
+      setStatus('Modell geladen');
+    }).catch(() => { if (!cancelled) setStatus('Modell konnte nicht geladen werden. Bitte eine gültige GLB-Datei mit eingebetteten Ressourcen wählen.'); });
+    return () => { cancelled = true; actions.current = null; observer.disconnect(); renderer.setAnimationLoop(null); controls.dispose(); disposeModel(scene); renderer.dispose(); renderer.domElement.remove(); };
+  }, [file]);
+  return <div><p role="status">{status}</p><div className="dashboard3d-canvas" ref={host} aria-label="3D-Modell" />
+    <div className="dashboard3d-controls"><button type="button" onClick={() => actions.current?.zoom(.8)} aria-label="Vergrößern">+</button><button type="button" onClick={() => actions.current?.zoom(1.25)} aria-label="Verkleinern">−</button><button type="button" onClick={() => actions.current?.reset()}>Ansicht zurücksetzen</button></div>
+    <p>Drehen und Verschieben per Maus oder Berührung; die Schaltflächen sind auch per Tastatur bedienbar.</p></div>;
+}
+function disposeModel(root: THREE.Object3D) {
+  root.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+      material.dispose();
+    }
+  });
+}
