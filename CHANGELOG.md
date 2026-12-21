@@ -2,7 +2,7 @@
 
 ## In Arbeit
 
-- Optionale, serverseitige und ausschließlich lesende Home-Assistant-Zustands-API mit Access-Prüfung und expliziter Entity-Freigabe ergänzt; standardmäßig deaktiviert.
+- Optionale, serverseitige und ausschließlich lesende Home-Assistant-Zustands-API mit Access-Prüfung, expliziter Entity-Freigabe und ausschließlich privater VPC-Service-Bindung ergänzt; standardmäßig deaktiviert.
 
 ## 0.27.4
 

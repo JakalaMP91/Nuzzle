@@ -10,6 +10,7 @@ declare namespace Cloudflare {
     HA_URL?: string;
     HA_TOKEN?: string;
     HA_ALLOWED_ENTITIES?: string;
+    HA_VPC?: { fetch(resource: string, init: RequestInit): Promise<Response> };
     NEST_VAPID_PUBLIC_KEY?: string;
     NEST_VAPID_PRIVATE_KEY?: string;
     NEST_VAPID_SUBJECT?: string;
