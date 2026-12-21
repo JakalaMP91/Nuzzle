@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { dashboardFarPlane } from '@/lib/dashboard-camera';
 
 type Actions = { zoom: (factor: number) => void; reset: () => void };
 export default function ModelViewer({ file }: { file: File }) {
@@ -27,7 +28,17 @@ export default function ModelViewer({ file }: { file: File }) {
     const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.screenSpacePanning = true;
     const resize = () => { const w = container.clientWidth, h = container.clientHeight; if (w && h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); } };
     const observer = new ResizeObserver(resize); observer.observe(container); resize();
-    renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+    let bounds: { center: THREE.Vector3; radius: number } | null = null;
+    renderer.setAnimationLoop(() => {
+      controls.update();
+      if (bounds) {
+        // Panning can move the target arbitrarily far from the model.
+        const distance = Math.max(controls.maxDistance, camera.position.distanceTo(bounds.center));
+        const far = dashboardFarPlane(distance, bounds.radius);
+        if (far !== camera.far) { camera.far = far; camera.updateProjectionMatrix(); }
+      }
+      renderer.render(scene, camera);
+    });
     const manager = new THREE.LoadingManager();
     manager.setURLModifier(url => { if (!url.startsWith('blob:') && !url.startsWith('data:')) throw new Error('External model resources are not supported'); return url; });
     const loader = new GLTFLoader(manager);
@@ -41,9 +52,10 @@ export default function ModelViewer({ file }: { file: File }) {
       const radius = Math.max(size.length() / 2, .01), fov = THREE.MathUtils.degToRad(camera.fov);
       const limitingFov = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * camera.aspect));
       const distance = radius / Math.sin(limitingFov / 2) * 1.15;
-      camera.near = Math.max(radius / 1000, .001); camera.far = distance + radius * 10; camera.updateProjectionMatrix();
+      camera.near = Math.max(radius / 1000, .001); camera.far = dashboardFarPlane(Math.max(distance, radius * 30), radius); camera.updateProjectionMatrix();
       camera.position.copy(center).add(new THREE.Vector3(1, .9, 1).normalize().multiplyScalar(distance));
       controls.target.copy(center); controls.minDistance = radius * .08; controls.maxDistance = radius * 30; controls.update();
+      bounds = { center, radius };
       const initialPosition = camera.position.clone(), initialTarget = center.clone();
       actions.current = { zoom: factor => { const offset = camera.position.clone().sub(controls.target).multiplyScalar(factor).clampLength(controls.minDistance, controls.maxDistance); camera.position.copy(controls.target).add(offset); controls.update(); }, reset: () => { controls.target.copy(initialTarget); camera.position.copy(initialPosition); controls.update(); } };
       setStatus('Modell geladen');

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { browserLaunchOptions } from "./browser-options.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -30,7 +31,7 @@ try {
   assert.equal(response.status, 200);
   assert.match(response.headers.get("cache-control") ?? "", /\bno-store\b/);
 
-  browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
+  browser = await chromium.launch(browserLaunchOptions());
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: "block",
   });

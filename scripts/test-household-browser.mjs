@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
+import { browserLaunchOptions } from "./browser-options.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const bundle = await build({
@@ -24,7 +25,7 @@ const bundle = await build({
 });
 const css = ["app/globals.css", "app/diary.css", "app/diary-history.css"]
   .map(file => readFileSync(file, "utf8").replace(/^@import.*$/gm, "")).join("\n");
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
+const browser = await chromium.launch(browserLaunchOptions());
 const origin = "http://localhost";
 const sample = {
   items: [{ id: 100, name: "Testartikel", icon: "apple" }],

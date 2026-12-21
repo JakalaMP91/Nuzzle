@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
+import { browserLaunchOptions } from './browser-options.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const bundle = await build({ stdin: { contents: `import Home from './app/page'; import {NuzzleThemeProvider} from './components/nuzzle-theme'; import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<NuzzleThemeProvider><Home/></NuzzleThemeProvider>);`, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, jsx: 'automatic', write: false, loader: {'.css':'empty'}, define: {'process.env.NODE_ENV':'"production"'} });
 const css = ['app/globals.css','app/diary.css','app/diary-history.css','features/dashboard3d/dashboard.css'].map(file=>readFileSync(file,'utf8').replace(/^@import.*$/gm,'')).join('\n');
-const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'chrome'});
+const browser = await chromium.launch(browserLaunchOptions());
 try {
  const context = await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
  const calls=[]; let apiAvailable=true;
@@ -33,6 +34,24 @@ try {
  await page.getByLabel('Modell auswählen').setInputFiles({name:'synthetic.glb',mimeType:'model/gltf-binary',buffer:glb});
  await page.getByText('Modell geladen').waitFor({timeout:15000});
  assert.equal(await page.locator('canvas').count(),1);
+ for (let i=0; i<20; i++) await page.getByRole('button',{name:'Verkleinern'}).click();
+ await page.waitForTimeout(300);
+ const image = await page.locator('.dashboard3d-canvas canvas').screenshot();
+ const visiblePixels = await page.evaluate(async (data) => {
+   const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+   const canvas = document.createElement('canvas'); canvas.width=img.width; canvas.height=img.height;
+   const ctx=canvas.getContext('2d'); ctx.drawImage(img,0,0);
+   const pixels=ctx.getImageData(0,0,img.width,img.height).data;
+   let count=0;
+   const background = ((Math.floor(img.height / 10) * img.width) + Math.floor(img.width / 2)) * 4;
+   for(let y=Math.floor(img.height/4);y<img.height*3/4;y++) for(let x=Math.floor(img.width/4);x<img.width*3/4;x++) {
+     const i=(y*img.width+x)*4;
+     if (Math.abs(pixels[i]-pixels[background])+Math.abs(pixels[i+1]-pixels[background+1])+Math.abs(pixels[i+2]-pixels[background+2])>20) count++;
+   }
+   return count;
+ }, image.toString('base64'));
+ console.log('visible model pixels at maximum zoom-out:', visiblePixels);
+ assert.ok(visiblePixels>2, `model should remain visible at maximum zoom-out; found ${visiblePixels} pixels`);
  await page.getByRole('button',{name:'Ansicht zurücksetzen'}).focus();
  await page.keyboard.press('Enter');
  console.log('PASS synthetic GLB rendering and keyboard reset');

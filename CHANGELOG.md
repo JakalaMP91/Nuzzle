@@ -2,6 +2,7 @@
 
 ## In Arbeit
 
+- 3D-Modell bleibt bei maximalem Herauszoomen sichtbar; Browsertests nutzen eine festgelegte Playwright-Abhängigkeit und standardmäßig dessen Chromium.
 - Lokale 3D-Zuhause-Ansicht mit auswählbarem GLB, Navigation und ausschließlich lesender Zustandsliste ergänzt; kein Modell und keine privaten Zuordnungen im Repository.
 - Optionale, serverseitige und ausschließlich lesende Home-Assistant-Zustands-API mit Access-Prüfung, expliziter Entity-Freigabe und ausschließlich privater VPC-Service-Bindung ergänzt; standardmäßig deaktiviert.
 
