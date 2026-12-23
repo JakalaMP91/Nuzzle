@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export type AppNavigation = {
   view: string;
@@ -40,8 +40,10 @@ export function useAppBack(ready: boolean, snapshot: AppNavigation, restore: (sn
   const stack = useRef<AppNavigation[]>([]);
   const restoreRef = useRef(restore);
   const restoring = useRef(false);
-  current.current = snapshot;
-  restoreRef.current = restore;
+  useLayoutEffect(() => {
+    current.current = snapshot;
+    restoreRef.current = restore;
+  });
 
   useEffect(() => {
     if (!ready) return;

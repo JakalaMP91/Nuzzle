@@ -1,15 +1,15 @@
+import { lightPermissions, trustedHaOrigin, type LightConfig } from './home-assistant-control.ts';
 type Identity = (request: Request) => Promise<string | null>;
 type VpcService = { fetch(resource: string, init: RequestInit): Promise<Response> };
-type Config = { HA_ENABLED?: string; HA_URL?: string; HA_TOKEN?: string; HA_ALLOWED_ENTITIES?: string; HA_VPC?: VpcService };
+type Config = LightConfig & { HA_VPC?: VpcService };
 const headers = { "Cache-Control": "no-store" };
 
 export async function handleHomeAssistantStates(request: Request, config: Config, identity: Identity): Promise<Response> {
-  if (!await identity(request)) return Response.json({ error: "Nicht angemeldet oder kein Zugriff." }, { status: 401, headers });
-  let origin: URL;
-  try {
-    origin = new URL(config.HA_URL ?? "");
-    if (!/^(http:|https:)$/.test(origin.protocol) || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) throw new Error();
-  } catch {
+  const user = await identity(request);
+  if (!user) return Response.json({ error: "Nicht angemeldet oder kein Zugriff." }, { status: 401, headers });
+  const controllable = lightPermissions(config, user);
+  const origin = trustedHaOrigin(config);
+  if (!origin) {
     return Response.json({ error: "Home Assistant ist nicht eingerichtet." }, { status: 503, headers });
   }
   const ids = (config.HA_ALLOWED_ENTITIES ?? "").split(",").map((id) => id.trim());
@@ -24,7 +24,9 @@ export async function handleHomeAssistantStates(request: Request, config: Config
       if (!response.ok) throw new Error();
       const body: unknown = await response.json();
       if (!body || typeof body !== "object" || !("entity_id" in body) || body.entity_id !== id || !("state" in body) || typeof body.state !== "string" || body.state.length > 255) throw new Error();
-      return { entity_id: id, state: body.state };
+      const attributes = 'attributes' in body && body.attributes && typeof body.attributes === 'object' ? body.attributes as Record<string, unknown> : {};
+      const brightness = attributes.brightness;
+      return { entity_id: id, state: body.state, ...(controllable.includes(id) ? { controllable: true } : {}), ...(id.startsWith('light.') && Number.isInteger(brightness) && (brightness as number) >= 1 && (brightness as number) <= 255 ? { brightness } : {}) };
     }));
     return Response.json({ states }, { headers });
   } catch {

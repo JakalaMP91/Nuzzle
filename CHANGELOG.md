@@ -1,6 +1,9 @@
 # Änderungen
 
-## In Arbeit
+## 0.28.0
+
+- Theme-Hydrierung und Browser-Zurück-Navigation auf React-konforme Zustands- und Ref-Aktualisierung umgestellt; ein Browsertest prüft Farbschema, Hydrierung und Navigations-Callback.
+- Optionale Lichtsteuerung mit Access-, Ursprungs- und Entity-Prüfung, VPC-Transport und anschließender Zustandsbestätigung ergänzt; vor Aktivierung tatsächlichen Endpunkt und Transport separat absichern. Keine Aktivierung oder echte Geräteprüfung.
 
 - 3D-Modell bleibt bei maximalem Herauszoomen sichtbar; Browsertests nutzen eine festgelegte Playwright-Abhängigkeit und standardmäßig dessen Chromium.
 - Lokale 3D-Zuhause-Ansicht mit auswählbarem GLB, Navigation und ausschließlich lesender Zustandsliste ergänzt; kein Modell und keine privaten Zuordnungen im Repository.

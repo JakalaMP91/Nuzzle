@@ -1,20 +1,25 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { readNuzzleTheme, saveNuzzleTheme, type NuzzleTheme } from "@/lib/nuzzle-theme";
 
 const ThemeContext = createContext<{ theme: NuzzleTheme; choose: (theme: NuzzleTheme) => void } | null>(null);
 
-export function NuzzleThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<NuzzleTheme>("classic");
-  const [ready, setReady] = useState(false);
+const subscribe = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
+const serverTheme = (): NuzzleTheme => "classic";
+const storedTheme = (): NuzzleTheme => {
+  try { return readNuzzleTheme(window.localStorage); } catch { return "classic"; }
+};
 
-  useEffect(() => {
-    try { setTheme(readNuzzleTheme(window.localStorage)); } catch { /* Use the default when storage is unavailable. */ }
-    setReady(true);
-  }, []);
+export function NuzzleThemeProvider({ children }: { children: ReactNode }) {
+  const savedTheme = useSyncExternalStore(subscribe, storedTheme, serverTheme);
+  const ready = useSyncExternalStore(subscribe, clientReady, serverReady);
+  const [choice, setChoice] = useState<NuzzleTheme | null>(null);
+  const theme = choice ?? savedTheme;
 
   useEffect(() => {
     if (!ready) return;
@@ -22,7 +27,7 @@ export function NuzzleThemeProvider({ children }: { children: ReactNode }) {
     try { saveNuzzleTheme(window.localStorage, theme); } catch { /* The choice still applies for this session. */ }
   }, [theme, ready]);
 
-  return <ThemeContext.Provider value={{ theme, choose: setTheme }}>{children}</ThemeContext.Provider>;
+  return <ThemeContext.Provider value={{ theme, choose: setChoice }}>{children}</ThemeContext.Provider>;
 }
 
 export function NuzzleThemeSettings() {
