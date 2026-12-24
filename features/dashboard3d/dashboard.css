@@ -1,10 +1,18 @@
-.dashboard3d { padding: 1.5rem; }
-.dashboard3d-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr); gap: 1.5rem; }
-.dashboard3d-file input { display: block; max-width: 100%; }
-.dashboard3d-canvas { width: 100%; height: min(60vh, 550px); min-height: 300px; background: #d9e0db; border-radius: 1rem; overflow: hidden; touch-action: none; }
+.dashboard3d { padding: clamp(14px, 2vw, 28px); }
+.dashboard3d-layout { display: grid; gap: 1rem; }
+.dashboard3d-canvas { width: 100%; height: min(68vh, 760px); min-height: 300px; background: #d9e0db; border-radius: 1rem; overflow: hidden; touch-action: none; }
 .dashboard3d-canvas canvas { display: block; width: 100%; height: 100%; }
-.dashboard3d-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
-.dashboard3d-controls button, .dashboard3d aside button { padding: .6rem 1rem; border: 1px solid currentColor; border-radius: .6rem; }
+.dashboard3d-controls { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+.dashboard3d-controls button, .dashboard3d aside button { min-height: 44px; padding: .6rem 1rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--card); color: var(--foreground); }
+.dashboard3d details { color: var(--muted-foreground); }
+.dashboard3d summary { cursor: pointer; min-height: 44px; padding: .65rem 0; }
 .dashboard3d ul { list-style: none; padding: 0; }
 .dashboard3d li { display: flex; justify-content: space-between; gap: 1rem; overflow-wrap: anywhere; padding: .5rem 0; }
-@media (max-width: 700px) { .dashboard3d-layout { grid-template-columns: 1fr; } }
+.model-settings h2 { display: flex; align-items: center; gap: .5rem; }
+.model-settings h2 svg, .model-file-button svg { width: 1.1rem; height: 1.1rem; }
+.model-settings p { overflow-wrap: anywhere; }
+.model-settings-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.model-file-button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; padding: .65rem 1rem; border-radius: .8rem; background: var(--primary); color: var(--primary-foreground); cursor: pointer; font-weight: 600; }
+.model-file-button:focus-within { outline: 3px solid var(--ring); outline-offset: 3px; }
+.model-file-button:has(input:disabled) { opacity: .5; cursor: default; }
+.model-file-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }

@@ -6,6 +6,7 @@ import type { useHouseholdSync } from "@/lib/use-household-sync";
 import type { usePushNotifications } from "@/lib/use-push-notifications";
 import { SyncConflictReview } from "@/components/sync-conflict-review";
 import { DiarySettingsSection } from "@/components/diary-settings";
+import { ModelSettings } from "@/features/dashboard3d/model-settings";
 
 export function SettingsArea({
   onHome,
@@ -37,6 +38,7 @@ export function SettingsArea({
       </button>
       <DiarySettingsSection open={diary.open} onOpenChange={diary.onOpenChange} />
       <NuzzleThemeSettings />
+      <ModelSettings />
       <div className="settings-card">
         <div className="push-settings">
           <div>

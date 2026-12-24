@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.28.1
+
+- 3D-Modelle in den Einstellungen lokal speichern, ersetzen und löschen; GLB-Dateien vor dem Ersetzen prüfen und konkurrierende Änderungen erkennen. Ansichten und Tabs werden abgeglichen.
+- Tastatursteuerung zum Drehen und Verschieben ergänzt; Home Assistant erst beim Öffnen des Bereichs abfragen und beim erneuten Öffnen einen fehlgeschlagenen Abruf wiederholen.
+
 ## 0.28.0
 
 - Theme-Hydrierung und Browser-Zurück-Navigation auf React-konforme Zustands- und Ref-Aktualisierung umgestellt; ein Browsertest prüft Farbschema, Hydrierung und Navigations-Callback.

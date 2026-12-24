@@ -535,7 +535,7 @@ export default function Home() {
             />
           )}
 
-          {view === "dashboard3d" && <DashboardArea />}
+          {view === "dashboard3d" && <DashboardArea onSettings={() => setView("settings")} />}
           {view === "shopping" && shopping.surface}
           {view === "recipes" && recipesFeature.surface}
           {view === "tasks" && tasksFeature.surface}

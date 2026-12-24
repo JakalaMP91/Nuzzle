@@ -5,7 +5,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { dashboardFarPlane } from '@/lib/dashboard-camera';
 
-type Actions = { zoom: (factor: number) => void; reset: () => void };
+type Actions = { zoom: (factor: number) => void; orbit: (horizontal: number, vertical: number) => void; pan: (horizontal: number, vertical: number) => void; reset: () => void };
 export default function ModelViewer({ file }: { file: File }) {
   const host = useRef<HTMLDivElement>(null);
   const actions = useRef<Actions | null>(null);
@@ -40,10 +40,20 @@ export default function ModelViewer({ file }: { file: File }) {
       renderer.render(scene, camera);
     });
     const manager = new THREE.LoadingManager();
-    manager.setURLModifier(url => { if (!url.startsWith('blob:') && !url.startsWith('data:')) throw new Error('External model resources are not supported'); return url; });
+    const objectURLs = new Set<string>();
+    let finished = false;
+    const releaseURLs = () => { for (const url of objectURLs) URL.revokeObjectURL(url); objectURLs.clear(); };
+    manager.setURLModifier(url => {
+      if (!url.startsWith('blob:') && !url.startsWith('data:')) throw new Error('External model resources are not supported');
+      if (url.startsWith('blob:')) {
+        if (finished || cancelled) { URL.revokeObjectURL(url); throw new Error('Model load ended'); }
+        objectURLs.add(url);
+      }
+      return url;
+    });
     const loader = new GLTFLoader(manager);
 
-    void file.arrayBuffer().then(buffer => new Promise<THREE.Group>((resolve, reject) => loader.parse(buffer, '', gltf => resolve(gltf.scene), reject))).then(model => {
+    void file.arrayBuffer().then(buffer => new Promise<THREE.Group>((resolve, reject) => loader.parse(buffer, '', gltf => resolve(gltf.scene), reject)).finally(() => { finished = true; releaseURLs(); })).then(model => {
       if (cancelled) { disposeModel(model); return; }
       scene.add(model);
       const box = new THREE.Box3().setFromObject(model);
@@ -57,13 +67,20 @@ export default function ModelViewer({ file }: { file: File }) {
       controls.target.copy(center); controls.minDistance = radius * .08; controls.maxDistance = radius * 30; controls.update();
       bounds = { center, radius };
       const initialPosition = camera.position.clone(), initialTarget = center.clone();
-      actions.current = { zoom: factor => { const offset = camera.position.clone().sub(controls.target).multiplyScalar(factor).clampLength(controls.minDistance, controls.maxDistance); camera.position.copy(controls.target).add(offset); controls.update(); }, reset: () => { controls.target.copy(initialTarget); camera.position.copy(initialPosition); controls.update(); } };
+      actions.current = {
+        zoom: factor => { const offset = camera.position.clone().sub(controls.target).multiplyScalar(factor).clampLength(controls.minDistance, controls.maxDistance); camera.position.copy(controls.target).add(offset); controls.update(); },
+        orbit: (horizontal, vertical) => { const spherical = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target)); spherical.theta += horizontal; spherical.phi = THREE.MathUtils.clamp(spherical.phi + vertical, .01, Math.PI - .01); camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical)); controls.update(); },
+        pan: (horizontal, vertical) => { const scale = camera.position.distanceTo(controls.target) * .08; const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0); const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1); const offset = right.multiplyScalar(horizontal * scale).add(up.multiplyScalar(vertical * scale)); controls.target.add(offset); camera.position.add(offset); controls.update(); },
+        reset: () => { controls.target.copy(initialTarget); camera.position.copy(initialPosition); controls.update(); },
+      };
       setStatus('Modell geladen');
     }).catch(() => { if (!cancelled) setStatus('Modell konnte nicht geladen werden. Bitte eine gültige GLB-Datei mit eingebetteten Ressourcen wählen.'); });
-    return () => { cancelled = true; actions.current = null; observer.disconnect(); renderer.setAnimationLoop(null); controls.dispose(); disposeModel(scene); renderer.dispose(); renderer.domElement.remove(); };
+    return () => { cancelled = true; releaseURLs(); actions.current = null; observer.disconnect(); renderer.setAnimationLoop(null); controls.dispose(); disposeModel(scene); renderer.dispose(); renderer.domElement.remove(); };
   }, [file]);
   return <div><p role="status">{status}</p><div className="dashboard3d-canvas" ref={host} aria-label="3D-Modell" />
     <div className="dashboard3d-controls"><button type="button" onClick={() => actions.current?.zoom(.8)} aria-label="Vergrößern">+</button><button type="button" onClick={() => actions.current?.zoom(1.25)} aria-label="Verkleinern">−</button><button type="button" onClick={() => actions.current?.reset()}>Ansicht zurücksetzen</button></div>
+    <div className="dashboard3d-controls" role="group" aria-label="Modell drehen"><button type="button" aria-label="Nach links drehen" onClick={() => actions.current?.orbit(-.2, 0)}>↶</button><button type="button" aria-label="Nach rechts drehen" onClick={() => actions.current?.orbit(.2, 0)}>↷</button><button type="button" aria-label="Nach oben drehen" onClick={() => actions.current?.orbit(0, -.2)}>↑</button><button type="button" aria-label="Nach unten drehen" onClick={() => actions.current?.orbit(0, .2)}>↓</button></div>
+    <div className="dashboard3d-controls" role="group" aria-label="Modell verschieben"><button type="button" aria-label="Nach links verschieben" onClick={() => actions.current?.pan(-1, 0)}>←</button><button type="button" aria-label="Nach rechts verschieben" onClick={() => actions.current?.pan(1, 0)}>→</button><button type="button" aria-label="Nach oben verschieben" onClick={() => actions.current?.pan(0, 1)}>↑</button><button type="button" aria-label="Nach unten verschieben" onClick={() => actions.current?.pan(0, -1)}>↓</button></div>
     <p>Drehen und Verschieben per Maus oder Berührung; die Schaltflächen sind auch per Tastatur bedienbar.</p></div>;
 }
 function disposeModel(root: THREE.Object3D) {
