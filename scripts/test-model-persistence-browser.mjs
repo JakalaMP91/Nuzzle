@@ -49,6 +49,41 @@ try {
  await page.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();
  await page.getByText('Modell geladen').waitFor({timeout:15000});
  console.log('PASS synthetic model survives navigation and reload');
+ await page.getByRole('button',{name:'3D-Modell verwalten'}).click();
+ for (let axis=0; axis<3; axis++) for (const [name,value] of [['nan',NaN],['infinity',Infinity],['negative-infinity',-Infinity]]) {
+   const nonfinite=Buffer.from(glb);
+   nonfinite.writeFloatLE(value,12+8+json.length+8+axis*4);
+   await page.getByLabel('3D-Modell auswählen').setInputFiles({name:`${name}-${axis}.glb`,mimeType:'model/gltf-binary',buffer:nonfinite});
+   await page.getByRole('alert').filter({hasText:'ungültig'}).waitFor({timeout:5000});
+   await page.getByText('synthetic.glb',{exact:false}).waitFor();
+ }
+ const largeNumberGLB = (data, number) => {
+   const r=Buffer.from(JSON.stringify(data).replace('"BIG_NUMBER"',number)), j=Buffer.alloc(Math.ceil(r.length/4)*4,32); r.copy(j);
+   const h=Buffer.alloc(12); h.write('glTF'); h.writeUInt32LE(2,4); h.writeUInt32LE(12+8+j.length+8+vertices.length,8);
+   return Buffer.concat([h,chunk(j.length,'JSON'),j,chunk(vertices.length,'BIN\0'),vertices]);
+ };
+ for (let axis=0; axis<3; axis++) {
+   const infiniteBounds=structuredClone(scene); infiniteBounds.accessors[0].max[axis]='BIG_NUMBER';
+   await page.getByLabel('3D-Modell auswählen').setInputFiles({name:`bounds-${axis}.glb`,mimeType:'model/gltf-binary',buffer:largeNumberGLB(infiniteBounds,'1e309')});
+   await page.getByRole('alert').filter({hasText:'ungültig'}).waitFor({timeout:5000});
+   await page.getByText('synthetic.glb',{exact:false}).waitFor();
+   const infiniteMin=structuredClone(scene); infiniteMin.accessors[0].min[axis]='BIG_NUMBER';
+   await page.getByLabel('3D-Modell auswählen').setInputFiles({name:`minimum-${axis}.glb`,mimeType:'model/gltf-binary',buffer:largeNumberGLB(infiniteMin,'-1e309')});
+   await page.getByRole('alert').filter({hasText:'ungültig'}).waitFor({timeout:5000});
+   await page.getByText('synthetic.glb',{exact:false}).waitFor();
+   const infiniteCenter=structuredClone(scene); infiniteCenter.nodes[0].translation=[0,0,0]; infiniteCenter.nodes[0].translation[axis]='BIG_NUMBER';
+   await page.getByLabel('3D-Modell auswählen').setInputFiles({name:`center-${axis}.glb`,mimeType:'model/gltf-binary',buffer:largeNumberGLB(infiniteCenter,'1e308')});
+   await page.getByRole('alert').filter({hasText:'ungültig'}).waitFor({timeout:5000});
+   await page.getByText('synthetic.glb',{exact:false}).waitFor();
+ }
+ await page.reload(); await page.locator('.app-shell').waitFor();
+ await page.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();
+ await page.getByText('Modell geladen').waitFor({timeout:15000});
+ await page.getByRole('button',{name:'3D-Modell verwalten'}).click();
+ await page.getByText('synthetic.glb',{exact:false}).waitFor();
+ await page.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();
+ await page.getByText('Modell geladen').waitFor({timeout:15000});
+ console.log('PASS non-finite vertices rejected without replacing the stored model');
  const firstCanvas = await page.locator('.dashboard3d-canvas canvas').elementHandle();
  const second = await context.newPage(); await second.goto('http://localhost'); await second.locator('.app-shell').waitFor();
  await second.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();

@@ -28,7 +28,23 @@ export async function validateModel(file: File): Promise<void> {
     try {
       const parser = gltf.parser as unknown as { extensions: Record<string, unknown>; plugins: Record<string, unknown> };
       if ((json.extensionsRequired ?? []).some(name => !parser.extensions[name] && !parser.plugins[name])) throw new Error('Unsupported extension');
-      if (failed || new THREE.Box3().setFromObject(gltf.scene).isEmpty()) throw new Error('Invalid model');
+      const bounds = new THREE.Box3().setFromObject(gltf.scene);
+      const center = bounds.getCenter(new THREE.Vector3());
+      const size = bounds.getSize(new THREE.Vector3());
+      if (failed || bounds.isEmpty() || ![...bounds.min.toArray(), ...bounds.max.toArray(), ...center.toArray(), ...size.toArray(), size.length()].every(Number.isFinite)) throw new Error('Invalid model');
+      const checkedGeometries = new Set<THREE.BufferGeometry>();
+      gltf.scene.traverse(object => {
+        const geometry = (object as THREE.Mesh).geometry;
+        if (!geometry || checkedGeometries.has(geometry)) return;
+        checkedGeometries.add(geometry);
+        const attributes = [geometry.getAttribute('position'), ...(geometry.morphAttributes.position ?? [])].filter(Boolean);
+        for (const attribute of attributes) {
+          if (attribute.itemSize < 3) throw new Error('Invalid positions');
+          for (let i = 0; i < attribute.count; i++) {
+            if (!Number.isFinite(attribute.getX(i)) || !Number.isFinite(attribute.getY(i)) || !Number.isFinite(attribute.getZ(i))) throw new Error('Invalid positions');
+          }
+        }
+      });
     } finally {
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>(), textures = new Set<THREE.Texture>();
       for (const scene of gltf.scenes) scene.traverse(object => {
