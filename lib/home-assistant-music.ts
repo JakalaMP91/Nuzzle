@@ -51,7 +51,7 @@ export async function handleMusicRequest({ entity, kind, query }: { entity: stri
   const search = typeof query === 'string' ? query.trim() : null;
   if (search === null ? typeof kind !== 'string' || !Object.hasOwn(kinds, kind) : search.length < 2 || search.length > 100) return Response.json({ error: 'Ungültige Anfrage.' }, { status: 400, headers });
   const service = async (path: string, body: object) => {
-    const response = await call(`/api/services/${path}?return_response`, 'POST', body, 20000);
+    const response = await call(`/api/services/${path}?return_response`, 'POST', body, 50000);
     if (!response.ok) throw new Error();
     return (await response.json() as { service_response?: Record<string, unknown> })?.service_response ?? {};
   };

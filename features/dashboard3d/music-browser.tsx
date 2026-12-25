@@ -25,7 +25,7 @@ export function MusicBrowser({ name, entity, onClose, onStart }: { name: string;
   const [kind, setKind] = useState<Kind>('playlist'), [path, setPath] = useState<MediaItem[]>([]), [attempt, setAttempt] = useState(0);
   const [text, setText] = useState(''), [query, setQuery] = useState('');
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [starting, setStarting] = useState(false), [failed, setFailed] = useState(false);
+  const [starting, setStarting] = useState(false), [failed, setFailed] = useState(false), [slow, setSlow] = useState('');
   const parent = path.at(-1), key = JSON.stringify([parent?.id ?? null, parent ? '' : query, parent || query ? '' : kind, attempt]);
 
   useEffect(() => { const node = dialog.current; node?.showModal(); return () => node?.close(); }, []);
@@ -38,7 +38,11 @@ export function MusicBrowser({ name, entity, onClose, onStart }: { name: string;
     return () => { active = false; };
   }, [entity, parent, query, kind, key]);
 
-  const current = loaded?.key === key ? loaded : null, items = current?.items ?? [];
+  const current = loaded?.key === key ? loaded : null, items = current?.items ?? [], waiting = starting ? 'start' : current ? '' : key;
+  useEffect(() => { if (!waiting) return; const timer = setTimeout(() => setSlow(waiting), 6000); return () => clearTimeout(timer); }, [waiting]);
+  const patience = slow === waiting && waiting ? ' Spotify antwortet langsam, das kann bis zu einer Minute dauern.' : '';
+  // Accounts without an owner in Music Assistant belong to everyone; marking each entry twice would say nothing.
+  const everyone = !parent && (current?.people.length ?? 0) > 1 && items.length > 0 && items.every(item => item.owners?.length === current!.people.length);
   const colour = (person: string) => [...(current?.people ?? [])].sort().indexOf(person) % 2;
   const start = async (item: MediaItem, shuffle = false) => {
     setStarting(true); setFailed(false);
@@ -46,18 +50,18 @@ export function MusicBrowser({ name, entity, onClose, onStart }: { name: string;
   };
   const row = (item: MediaItem, index: number) => <li key={`${item.id}:${index}`}>
     <button type="button" disabled={starting} onClick={() => item.expand ? setPath(value => [...value, item]) : void start(item)}><Cover item={item} /><span><strong>{item.title}</strong><small>{[query && !parent ? kindOf(item)?.one : undefined, item.artist].filter(Boolean).join(' · ')}</small></span>
-      {(current?.people.length ?? 0) > 1 && item.owners?.map(owner => <i key={owner} className={`home3d-owner is-${colour(owner)}`} title={`Von ${owner}`}><span aria-hidden="true">{owner.slice(0, 1).toUpperCase()}</span><span className="home3d-hidden">Von {owner}</span></i>)}</button>
+      {!everyone && (current?.people.length ?? 0) > 1 && item.owners?.map(owner => <i key={owner} className={`home3d-owner is-${colour(owner)}`} title={`Von ${owner}`}><span aria-hidden="true">{owner.slice(0, 1).toUpperCase()}</span><span className="home3d-hidden">Von {owner}</span></i>)}</button>
     {item.expand && item.play && <button type="button" className="home3d-icon" disabled={starting} aria-label={`${item.title} abspielen`} title="Abspielen" onClick={() => void start(item)}><Play aria-hidden="true" /></button>}
   </li>;
   const section = (title: string | null, entries: MediaItem[]): ReactNode => entries.length > 0 && <section key={title ?? 'all'}>{title && <h3>{title}</h3>}<ul>{entries.map(row)}</ul></section>;
 
   function results(): ReactNode {
-    if (!current) return <p role="status">{query && !parent ? 'Suche läuft …' : 'Wird geladen …'}</p>;
-    if (!current.items) return <p role="alert">{parent ? 'Die Titelliste ist nicht abrufbar. Abspielen kann trotzdem gehen.' : 'Music Assistant antwortet gerade nicht.'} <button type="button" className="home3d-button" onClick={() => setAttempt(value => value + 1)}>Erneut laden</button></p>;
+    if (!current) return <p role="status">{query && !parent ? 'Suche läuft …' : 'Wird geladen …'}{patience}</p>;
+    if (!current.items) return <p role="alert">{parent ? 'Die Titelliste kam nicht rechtzeitig an. Beim nächsten Versuch geht es oft schneller. Abspielen kann trotzdem gehen.' : 'Music Assistant antwortet gerade nicht.'} <button type="button" className="home3d-button" onClick={() => setAttempt(value => value + 1)}>Erneut laden</button></p>;
     if (!items.length) return <p>{query && !parent ? `Nichts gefunden zu „${query}“.` : 'Hier ist noch nichts gespeichert.'}</p>;
     if (parent) return section(null, items);
     if (query) return kinds.map(group => section(group.name, items.filter(item => item.kind === group.id)));
-    if (current.people.length < 2) return section(null, items);
+    if (current.people.length < 2 || everyone) return section(null, items);
     const first = current.me ? items.filter(item => item.owners?.includes(current.me!)) : [], rest = items.filter(item => !first.includes(item));
     const label = kinds.find(item => item.id === kind)!.name;
     return <>{section(`Deine ${label}`, first)}{current.people.filter(person => person !== current.me).map(person => section(`${label} von ${person}`, rest.filter(item => item.owners?.[0] === person)))}</>;
@@ -68,7 +72,9 @@ export function MusicBrowser({ name, entity, onClose, onStart }: { name: string;
     {parent ? <div className="home3d-play-all"><button type="button" disabled={starting} onClick={() => void start(parent)}><Play aria-hidden="true" />Abspielen</button><button type="button" disabled={starting} onClick={() => void start(parent, true)}><Shuffle aria-hidden="true" />Zufällig</button></div> : <>
       <label className="home3d-search"><Search aria-hidden="true" /><input type="search" value={text} maxLength={100} placeholder="Titel, Interpret oder Playlist" aria-label="Musik suchen" autoComplete="off" enterKeyHint="search" onChange={event => setText(event.currentTarget.value)} /></label>
       {!query && <div className="home3d-kinds" role="group" aria-label="Mediathek">{kinds.map(item => <button key={item.id} type="button" aria-pressed={kind === item.id} onClick={() => setKind(item.id)}>{item.name}</button>)}</div>}</>}
-    {failed && <p role="alert">Wiedergabe nicht gestartet. Bitte erneut versuchen.</p>}
+    {failed && <p role="alert">Start nicht bestätigt. Die Musik kann noch verzögert beginnen, bitte kurz warten.</p>}
+    {starting && <p role="status">Wird gestartet …{patience}</p>}
+    {everyone && !query && kind !== 'radio' && <p role="status">Music Assistant ordnet diese Einträge noch keiner Person zu.</p>}
     {current && current.missing.length > 0 && <p role="status">Nicht abrufbar: Musik von {current.missing.join(' und ')}.</p>}
     <div className="home3d-results" ref={list}>{results()}</div>
   </dialog>;

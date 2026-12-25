@@ -17,6 +17,9 @@ const library: Record<string, string> = { playlists: 'Playlists', albums: 'Alben
 const libraryOrder = Object.keys(library);
 const short = (value: unknown, length = 200) => typeof value === 'string' && value.trim() ? value.trim().slice(0, length) : undefined;
 
+// Music Assistant may have to queue for Spotify's shared allowance before it can list or start a playlist.
+export const musicPatience = 50000;
+
 export const mediaPermissions = (config: MediaConfig, user: string | null) => controlPermissions(config, user, config.HA_CONTROL_MEDIA, player);
 
 export function mediaInfo(attributes: Record<string, unknown>): MediaInfo {
@@ -52,7 +55,7 @@ export async function handleMediaControl(request: Request, config: MediaConfig, 
   try {
     if (action === 'library' || action === 'search') return await handleMusicRequest({ entity, kind, query }, config, guard.user, call);
     if (action === 'browse') {
-      const response = await call('/api/services/media_player/browse_media?return_response', 'POST', { entity_id: entity, ...content }, 20000);
+      const response = await call('/api/services/media_player/browse_media?return_response', 'POST', { entity_id: entity, ...content }, musicPatience);
       if (!response.ok) throw new Error();
       const answer = await response.json() as { service_response?: Record<string, { children?: unknown }> }, children = answer?.service_response?.[entity]?.children;
       if (!Array.isArray(children)) throw new Error();
@@ -67,11 +70,11 @@ export async function handleMediaControl(request: Request, config: MediaConfig, 
     }
     let response: Response;
     if (action === 'start' && ('shuffle' in data || 'owner' in data)) {
-      const play = (extra: object) => call('/api/services/music_assistant/play_media', 'POST', { entity_id: entity, media_id: id, enqueue: 'replace', ...(typeof owner === 'string' ? { username: musicPeople(config)[owner] } : {}), ...extra }, 20000);
+      const play = (extra: object) => call('/api/services/music_assistant/play_media', 'POST', { entity_id: entity, media_id: id, enqueue: 'replace', ...(typeof owner === 'string' ? { username: musicPeople(config)[owner] } : {}), ...extra }, musicPatience);
       response = await play('shuffle' in data ? { shuffle } : {});
       // Before 2026.12 the order cannot be part of the start; Home Assistant then rejects it without playing.
       if (response.status === 400 && 'shuffle' in data) { await call('/api/services/media_player/shuffle_set', 'POST', { entity_id: entity, shuffle }); response = await play({}); }
-    } else response = await call(`/api/services/media_player/${services[action]}`, 'POST', { entity_id: entity, ...content, ...(action === 'volume' ? { volume_level: (volume as number) / 100 } : {}), ...(action === 'shuffle' ? { shuffle } : {}) }, action === 'start' ? 20000 : 10000);
+    } else response = await call(`/api/services/media_player/${services[action]}`, 'POST', { entity_id: entity, ...content, ...(action === 'volume' ? { volume_level: (volume as number) / 100 } : {}), ...(action === 'shuffle' ? { shuffle } : {}) }, action === 'start' ? musicPatience : 10000);
     if (!response.ok) throw new Error();
     // The answer always carries the state Home Assistant reports, even if it has not caught up yet.
     for (const delay of [300, 700, 1200]) {

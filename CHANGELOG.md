@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.34.1
+
+Am 25.12.2026 veröffentlicht.
+
+- Musik wartet länger auf Titellisten und den Start großer Playlists und zeigt an, wenn Spotify langsam antwortet.
+- Trennt Music Assistant die Konten nicht, erscheinen Einträge ohne doppelte Kennzeichnung und mit einem Hinweis.
+
 ## 0.34.0
 
 Am 25.12.2026 veröffentlicht.

@@ -29,7 +29,7 @@ export async function sendCoffee(command: CoffeeCommand): Promise<string | null>
 
 export type MediaCommand = { entity_id: string; action: 'play' | 'pause' | 'next' | 'previous' } | { entity_id: string; action: 'volume'; volume: number } | { entity_id: string; action: 'shuffle'; shuffle: boolean } | { entity_id: string; action: 'start'; type: string; id: string; shuffle?: boolean; owner?: string };
 async function mediaRequest(body: object): Promise<Record<string, unknown>> {
-  const response = await fetch('/api/home-assistant/media', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  const response = await fetch('/api/home-assistant/media', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(58000) });
   if (!response.ok) throw new Error('Speaker did not answer');
   return await response.json() as Record<string, unknown>;
 }
