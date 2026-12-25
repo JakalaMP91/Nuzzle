@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.33.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Kaffeemaschine mit GaggiMate im 3D-Zuhause bedienen: ein und Standby, Espresso, Heißwasser, Milchschaum (Dampf aufheizen) und Extraktionsprofil. Espresso und Heißwasser starten erst nach Rückfrage, Stopp wirkt sofort.
+- Neue Freigabeliste `HA_CONTROL_COFFEE`. Vor einem Start prüft der Server, ob Modus und Profil noch der Anzeige entsprechen. Mahlen, Spülen und Wartungsprofile sind nicht bedienbar.
+- Musikauswahl für Music Assistant: Playlists zuerst, deutsche Kategorien, Listen bis 500 Einträge und mehr Geduld beim Start.
+- Die 3D-Ansicht füllt den Bildschirm genau aus und lässt sich nicht mehr nach unten aus dem Bild scrollen.
+
 ## 0.32.0
 
 Am 25.12.2026 veröffentlicht.

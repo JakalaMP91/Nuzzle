@@ -11,6 +11,9 @@ const player = /^media_player\.[a-z0-9_]+$/;
 // Bits of Home Assistant's MediaPlayerEntityFeature.
 const features: [string, number][] = [['pause', 1], ['volume', 4], ['previous', 16], ['next', 32], ['play', 16384]];
 const services: Record<string, string> = { play: 'media_play', pause: 'media_pause', next: 'media_next_track', previous: 'media_previous_track', volume: 'volume_set', start: 'play_media' };
+// Music Assistant lists its library in English and alphabetically; playlists are what people look for here.
+const library: Record<string, string> = { playlists: 'Playlists', albums: 'Alben', artists: 'Interpreten', tracks: 'Titel', radio: 'Radiosender', podcasts: 'Podcasts', audiobooks: 'Hörbücher' };
+const libraryOrder = Object.keys(library);
 const short = (value: unknown, length = 200) => typeof value === 'string' && value.trim() ? value.trim().slice(0, length) : undefined;
 
 export const mediaPermissions = (config: MediaConfig, user: string | null) => controlPermissions(config, user, config.HA_CONTROL_MEDIA, player);
@@ -39,21 +42,23 @@ export async function handleMediaControl(request: Request, config: MediaConfig, 
     // Speakers only play what Home Assistant offers, never a free web address.
     (item && (!text(type) || !type || !text(id) || (action === 'start' && !id) || /^\s*(https?|ftp|rtsp|rtmp|file|data):/i.test(id as string)))) return fail(400, 'Ungültige Anfrage.');
 
-  const call = (path: string, method: string, body?: unknown) => config.HA_VPC!.fetch(new URL(path, guard.origin).toString(), { method, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000), headers: { Authorization: `Bearer ${config.HA_TOKEN}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const call = (path: string, method: string, body?: unknown, patience = 10000) => config.HA_VPC!.fetch(new URL(path, guard.origin).toString(), { method, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(patience), headers: { Authorization: `Bearer ${config.HA_TOKEN}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const content = item ? { media_content_type: type, media_content_id: id } : {};
   try {
     if (action === 'browse') {
-      const response = await call('/api/services/media_player/browse_media?return_response', 'POST', { entity_id: entity, ...content });
+      const response = await call('/api/services/media_player/browse_media?return_response', 'POST', { entity_id: entity, ...content }, 20000);
       if (!response.ok) throw new Error();
       const answer = await response.json() as { service_response?: Record<string, { children?: unknown }> }, children = answer?.service_response?.[entity]?.children;
       if (!Array.isArray(children)) throw new Error();
-      const items: MediaItem[] = children.slice(0, 200).flatMap(child => {
+      const items: MediaItem[] = children.slice(0, 500).flatMap(child => {
         const title = short(child?.title), kind = child?.media_content_type, key = child?.media_content_id;
-        return title && text(kind) && kind && text(key) && (child.can_play === true || child.can_expand === true) ? [{ title, type: kind, id: key, play: child.can_play === true, expand: child.can_expand === true }] : [];
+        return title && text(kind) && kind && text(key) && (child.can_play === true || child.can_expand === true) ? [{ title: kind === 'music_assistant' && Object.hasOwn(library, key) ? library[key] : title, type: kind, id: key, play: child.can_play === true, expand: child.can_expand === true }] : [];
       });
+      const rank = (item: MediaItem) => item.type === 'music_assistant' && libraryOrder.includes(item.id) ? libraryOrder.indexOf(item.id) : libraryOrder.length;
+      if (!item) items.sort((a, b) => rank(a) - rank(b));
       return Response.json({ items }, { headers });
     }
-    const response = await call(`/api/services/media_player/${services[action]}`, 'POST', { entity_id: entity, ...content, ...(action === 'volume' ? { volume_level: (volume as number) / 100 } : {}) });
+    const response = await call(`/api/services/media_player/${services[action]}`, 'POST', { entity_id: entity, ...content, ...(action === 'volume' ? { volume_level: (volume as number) / 100 } : {}) }, action === 'start' ? 20000 : 10000);
     if (!response.ok) throw new Error();
     // The answer always carries the state Home Assistant reports, even if it has not caught up yet.
     for (const delay of [300, 700, 1200]) {

@@ -15,6 +15,8 @@ const service = createDashboardSyncService({ db: sqliteTestDb(['0015_dashboard_m
 const lights = { 'light.a': { state: 'off', can_dim: true }, 'light.b': { state: 'off', can_dim: true }, 'light.c': { state: 'unavailable' } };
 const sensors = { 'sensor.w_state': 'running', 'sensor.w_phase': 'Spülen', 'sensor.w_remaining': '34', 'sensor.w_progress': '60', 'sensor.temp': '21.6', 'sensor.hum': '57.98' };
 const box = { state: 'playing', media: { title: 'Testlied', artist: 'Testband', volume: 20, cover: 'abc', can: ['play', 'pause', 'next', 'previous', 'volume', 'browse'] } }; let music = [];
+const coffee = { mode: 'Standby', profile: 'Klassik', status: 'Idle' }; let brew = [], brewError = null;
+const coffeeStates = () => [{ entity_id: 'sensor.k_mode', state: coffee.mode }, { entity_id: 'sensor.k_selected_profile', state: coffee.profile }, { entity_id: 'sensor.k_status', state: coffee.status }, { entity_id: 'sensor.k_current', state: '93' }, { entity_id: 'sensor.k_target', state: coffee.mode === 'Standby' ? '0' : '93' }, { entity_id: 'select.k_mode', state: coffee.mode, controllable: true, options: ['Standby', 'Brew', 'Steam', 'Hot Water', 'Grind'] }, { entity_id: 'select.k_profile', state: coffee.profile, controllable: true, options: ['Klassik', 'Turbo', '[Utility] Descale'] }, { entity_id: 'button.k_start_brew', state: 'unknown', controllable: true }, { entity_id: 'button.k_stop_brew', state: 'unknown', controllable: true }];
 let commands = [], failOn = null;
 const shots = process.env.APARTMENT_TEST_SCREENSHOTS; if (shots) mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch(browserLaunchOptions());
@@ -26,13 +28,19 @@ async function device(viewport) {
     if (url.origin !== 'http://localhost') return route.abort();
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><div id="root"></div><script src="/app.js"></script>` });
     if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text });
-    if (url.pathname === '/api/home-assistant/states') return route.fulfill({ json: { states: Object.entries(lights).map(([entity_id, light]) => ({ entity_id, controllable: true, ...light })).concat(Object.entries(sensors).map(([entity_id, state]) => ({ entity_id, state })), [{ entity_id: 'media_player.box', controllable: true, ...box }]) } });
+    if (url.pathname === '/api/home-assistant/states') return route.fulfill({ json: { states: Object.entries(lights).map(([entity_id, light]) => ({ entity_id, controllable: true, ...light })).concat(Object.entries(sensors).map(([entity_id, state]) => ({ entity_id, state })), [{ entity_id: 'media_player.box', controllable: true, ...box }], coffeeStates()) } });
     if (url.pathname === '/api/home-assistant/media') {
       if (request.method() === 'GET') return route.fulfill({ status: 404, json: {} });
       const command = request.postDataJSON(); music.push(command);
       if (command.action === 'browse') return route.fulfill({ json: { items: command.id ? [{ title: 'Preset Eins', type: 'music', id: '1', play: true, expand: false }] : [{ title: 'Presets', type: 'folder', id: 'p', play: false, expand: true }] } });
       if (command.action === 'volume') box.media.volume = command.volume; else box.state = command.action === 'pause' ? 'paused' : 'playing';
       return route.fulfill({ json: { entity_id: command.entity_id, ...box } });
+    }
+    if (url.pathname === '/api/home-assistant/coffee') {
+      const command = request.postDataJSON(); brew.push(command);
+      if (brewError) return route.fulfill({ status: 502, json: { error: brewError } });
+      if (command.action === 'mode') coffee.mode = command.mode; else if (command.action === 'profile') coffee.profile = command.profile; else coffee.status = command.action === 'stop' ? 'Idle' : command.mode === 'Brew' ? 'Brewing' : 'Pouring Water';
+      return route.fulfill({ json: { done: true } });
     }
     if (url.pathname === '/api/home-assistant/control') {
       const command = request.postDataJSON(), light = lights[command.entity_id]; commands.push(command);
@@ -91,7 +99,12 @@ try {
   await tablet.page.mouse.move(x, y); await tablet.page.mouse.down(); await tablet.page.mouse.move(x + 160, y + 30, { steps: 6 }); await tablet.page.mouse.up();
   await tablet.page.getByRole('button', { name: 'Ansicht zurücksetzen' }).click(); await tablet.page.getByRole('button', { name: 'Ansicht zurücksetzen' }).waitFor({ state: 'detached' });
   assert.equal(commands.length, 0, 'dragging never switches'); assert.equal(await tablet.page.locator('.home3d-panel').count(), 0, 'dragging never opens a room');
-  console.log('PASS free movement and reset');
+  for (const { page: view } of [phone, tablet]) {
+    await view.mouse.move(200, 30); await view.mouse.wheel(0, 900); await view.waitForTimeout(150);
+    assert.deepEqual(await view.evaluate(() => { scrollTo(0, 500); const top = document.querySelector('.topbar').getBoundingClientRect().top, stage = document.querySelector('.dashboard3d-stage').getBoundingClientRect(), nav = document.querySelector('.bottom-nav').getBoundingClientRect(); return [scrollY, document.documentElement.scrollHeight - innerHeight, top, Math.round(stage.bottom - (nav.height ? nav.top : innerHeight))]; }), [0, 0, 0, 0], 'the page fills the screen exactly and never scrolls');
+  }
+  await tablet.page.locator('.rail-link').first().click(); assert.equal(await tablet.page.evaluate(() => getComputedStyle(document.querySelector('.main-surface')).overflowY), 'visible', 'other areas still scroll'); await tablet.open(); await ready(tablet.page);
+  console.log('PASS free movement, reset and no page scrolling');
 
   lights['light.a'] = { state: 'off', can_dim: true }; lights['light.b'] = { state: 'off', can_dim: true };
   commands = []; await page.reload(); await page.locator('.app-shell').waitFor(); await phone.open(); await ready(page);
@@ -119,6 +132,17 @@ try {
   await page.getByRole('button', { name: 'Musik wählen für Testbox' }).click(); await page.getByRole('button', { name: 'Presets' }).click(); await page.getByRole('button', { name: 'Preset Eins' }).click(); await page.getByRole('dialog').waitFor({ state: 'detached' });
   assert.deepEqual(music.at(-1), { entity_id: 'media_player.box', action: 'start', type: 'music', id: '1' });
   console.log('PASS speaker is paused, resumed, adjusted and started from the selection');
+
+  const card = page.locator('.home3d-coffee'), stop = card.getByRole('button', { name: 'Stopp' }); await card.getByRole('button', { name: 'Testmaschine einschalten' }).click(); await card.getByText('Bereit', { exact: false }).waitFor();
+  assert.deepEqual(await card.locator('option').allInnerTexts(), ['Klassik', 'Turbo'], 'maintenance profiles are not offered');
+  await card.getByLabel('Profil').selectOption('Turbo'); await page.waitForFunction(() => document.querySelector('.home3d-coffee select')?.value === 'Turbo' && !document.querySelector('.home3d-coffee select').disabled); brew = [];
+  await card.getByRole('button', { name: 'Espresso starten' }).click(); if (shots) await page.screenshot({ path: `${shots}/phone-coffee.png` }); await card.getByRole('button', { name: 'Abbrechen' }).click(); assert.equal(brew.length, 0, 'nothing runs without confirmation');
+  await card.getByRole('button', { name: 'Espresso starten' }).click(); await card.getByRole('button', { name: 'Ja, starten' }).click(); await card.getByText('Espresso läuft').waitFor(); assert.deepEqual(brew, [{ machine: 'k', action: 'start', mode: 'Brew', profile: 'Turbo' }]);
+  assert.equal(await card.getByRole('button', { name: 'Heißwasser' }).isDisabled(), true); await stop.click(); await stop.waitFor({ state: 'detached' }); assert.deepEqual(brew.at(-1), { machine: 'k', action: 'stop' });
+  await card.getByRole('button', { name: 'Milchschaum' }).click(); await card.getByText('Bereit für Milchschaum', { exact: false }).waitFor(); assert.equal(await card.getByRole('button', { name: /starten/ }).count(), 0, 'steam is only heated');
+  await card.getByRole('button', { name: 'Heißwasser' }).click(); await card.getByRole('button', { name: 'Heißwasser starten' }).click(); brewError = 'Nicht bestätigt'; await card.getByRole('button', { name: 'Ja, starten' }).click(); await card.getByRole('alert').waitFor(); assert.equal(await stop.count(), 1, 'stop stays after an unclear start');
+  brewError = null; await stop.click(); await stop.waitFor({ state: 'detached' }); await card.getByRole('button', { name: 'Testmaschine in Standby schalten' }).click(); await card.getByText('Standby', { exact: true }).waitFor(); assert.equal(brew.filter(item => item.action === 'start').length, 2, 'no start is repeated');
+  console.log('PASS coffee machine: power, profile, confirmed start, stop, steam and hot water');
 
   lights['light.a'] = { state: 'off', can_dim: true }; lights['light.b'] = { state: 'off', can_dim: true }; failOn = 'light.a'; commands = [];
   await page.reload(); await page.locator('.app-shell').waitFor(); await phone.open(); await ready(page);

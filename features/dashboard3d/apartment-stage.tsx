@@ -3,11 +3,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { ArrowLeft, ChevronDown, Coffee, Droplets, Lamp, LampCeiling, LampDesk, Lightbulb, LightbulbOff, Link2, Maximize, Moon, Power, RectangleHorizontal, Settings2, Sparkles, Speaker, Star, Sun, SunMoon, Tv, WashingMachine, Wind, X, type LucideIcon } from 'lucide-react';
 import type { SceneDevice, SceneInfo, SceneLamp, SceneRoom } from '@/lib/dashboard-scene';
 import { daylight } from '@/lib/dashboard-view';
-import { degrees, deviceStatus, numeric, type DeviceStatus } from '@/lib/dashboard-devices';
+import { coffeeControls, degrees, deviceStatus, numeric, type DeviceStatus } from '@/lib/dashboard-devices';
 import { nonOverlappingMarkers } from '@/lib/dashboard-marker-visibility';
 import type { DashboardAnchor } from '@/lib/dashboard-anchors';
 import { createApartmentEngine, type ApartmentEngine, type EngineFrame, type Insets } from './apartment-engine';
 import { loadApartment } from './load-model';
+import { CoffeeCard, type RunCoffee } from './coffee-card';
 import { MediaCard, NowPlaying, type RunMedia } from './media-card';
 import type { DashboardState } from '@/lib/dashboard-states';
 import './apartment.css';
@@ -26,11 +27,11 @@ const percent = (brightness: number) => Math.max(1, Math.round(brightness / 255 
 type Props = {
   file: File; info: SceneInfo; anchors: DashboardAnchor[]; states: LampState[] | null; pending: string[]; blocked: boolean; notice: ReactNode;
   onSwitch: (entities: string[], on: boolean) => void; onBrightness: (entities: string[], value: number) => void;
-  onLink: (entity: string, partner: string | null, name: string) => Promise<boolean>; onMedia: RunMedia;
+  onLink: (entity: string, partner: string | null, name: string) => Promise<boolean>; onMedia: RunMedia; onCoffee: RunCoffee;
   onAssign: (entity: string, spot: Pick<SceneLamp, 'id' | 'position'> | null, name?: string) => Promise<boolean>; onSettings: () => void;
 };
 
-export default function ApartmentStage({ file, info, anchors, states, pending, blocked, notice, onSwitch, onBrightness, onAssign, onLink, onMedia, onSettings }: Props) {
+export default function ApartmentStage({ file, info, anchors, states, pending, blocked, notice, onSwitch, onBrightness, onAssign, onLink, onMedia, onCoffee, onSettings }: Props) {
   const host = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null), dock = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null);
   const engine = useRef<ApartmentEngine | null>(null);
   const markers = useRef(new Map<string, HTMLElement>());
@@ -176,7 +177,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
         <button type="button" aria-label="3D-Modell verwalten" title="3D-Modell verwalten" onClick={onSettings}><Settings2 aria-hidden="true" /></button>
       </div>
     </div>
-    {!focus && !setup && !notice && busyDevices.length > 0 && <div className="home3d-activity">{busyDevices.map(device => { if (device.kind === 'speaker') return <NowPlaying key={device.id} name={device.name} status={device.status} player={states?.find(item => item.entity_id === device.entities.player)} run={onMedia} onOpen={() => openDevice(device)} />; const Icon = deviceIcons[device.icon] ?? Power; return <button key={device.id} type="button" onClick={() => open(device.room)}><Icon aria-hidden="true" /><span>{device.name}</span><b>{device.status.badge ?? device.status.label}</b></button>; })}</div>}
+    {!focus && !setup && !notice && busyDevices.length > 0 && <div className="home3d-activity">{busyDevices.map(device => { if (device.kind === 'speaker') return <NowPlaying key={device.id} name={device.name} status={device.status} player={states?.find(item => item.entity_id === device.entities.player)} run={onMedia} onOpen={() => openDevice(device)} />; const Icon = deviceIcons[device.icon] ?? Power; return <button key={device.id} type="button" onClick={() => openDevice(device)}><Icon aria-hidden="true" /><span>{device.name}</span><b>{device.status.badge ?? device.status.label}</b></button>; })}</div>}
     {notice}
 
     {room || setup ? <section ref={panel} className="home3d-panel" aria-label={setup ? 'Lampen verbinden' : room!.name}>
@@ -185,7 +186,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
         <div><h2>{setup ? 'Lampen verbinden' : room!.name}</h2>{!setup && <Climate item={info.climate?.find(item => item.room === room!.id)} states={states} />}<p>{setup ? `${connected.length} von ${lamps.length} verbunden, gilt für alle Geräte` : roomSummary(lamps.filter(lamp => lamp.room === room!.id))}</p></div>
         {!setup && <RoomSwitch room={room!} lamps={lamps} busy={!!pending.length} onSwitch={switchRoom} />}
       </header>
-      <ul>{setup ? info.rooms.map(item => <li key={item.id} className="home3d-group"><h3>{item.name}</h3><ul>{lamps.filter(lamp => lamp.room === item.id).map(row)}</ul></li>) : <>{roomRows(lamps.filter(lamp => lamp.room === room!.id))}{devices.filter(device => device.room === room!.id).map(device => device.kind === 'speaker' ? <MediaCard key={device.id} name={device.name} status={device.status} player={states?.find(item => item.entity_id === device.entities.player)} run={onMedia} aim={aim?.id === device.id ? aim : null} /> : <DeviceRow key={device.id} device={device} />)}</>}</ul>
+      <ul>{setup ? info.rooms.map(item => <li key={item.id} className="home3d-group"><h3>{item.name}</h3><ul>{lamps.filter(lamp => lamp.room === item.id).map(row)}</ul></li>) : <>{roomRows(lamps.filter(lamp => lamp.room === room!.id))}{devices.filter(device => device.room === room!.id).map(device => device.kind === 'speaker' ? <MediaCard key={device.id} name={device.name} status={device.status} player={states?.find(item => item.entity_id === device.entities.player)} run={onMedia} aim={aim?.id === device.id ? aim : null} /> : device.kind === 'coffee' && coffeeControls(device, states)?.can.mode ? <CoffeeCard key={device.id} name={device.name} status={device.status} controls={coffeeControls(device, states)!} run={onCoffee} aim={aim?.id === device.id ? aim : null} /> : <DeviceRow key={device.id} device={device} />)}</>}</ul>
     </section> : <div className="home3d-dock" ref={dock} role="group" aria-label="Räume">
       {info.rooms.map(item => <div key={item.id} className={`home3d-chip${lamps.some(lamp => lamp.room === item.id && lamp.on) ? ' is-on' : ''}`}><button type="button" onClick={() => open(item.id)}><strong>{item.name}</strong><small>{roomSummary(lamps.filter(lamp => lamp.room === item.id))}</small></button><RoomSwitch room={item} lamps={lamps} busy={!!pending.length} onSwitch={switchRoom} /></div>)}
     </div>}

@@ -1,6 +1,6 @@
 "use client";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { readDashboardStates, sendMedia, type DashboardState, type MediaCommand } from '@/lib/dashboard-states';
+import { readDashboardStates, sendCoffee, sendMedia, type CoffeeCommand, type DashboardState, type MediaCommand } from '@/lib/dashboard-states';
 import { commandStatus, subscribeCommands, detachCommand, executeCommand, reconcileCommand, acknowledgeCommand, type CommandStatus } from '@/lib/dashboard-command-coordinator';
 import { readDashboardAnchors, subscribeDashboardModel, type DashboardAnchor } from '@/lib/dashboard-model-storage';
 import { lampEntity } from '@/lib/dashboard-anchors';
@@ -83,6 +83,9 @@ export function DashboardArea({ onSettings }: { onSettings: () => void }) {
     document.addEventListener('visibilitychange', update); update();
     return () => { active = false; mounted.current = false; stop(); document.removeEventListener('visibilitychange', update); };
   }, [refresh]);
+  // A running coffee machine changes within seconds, everything else can wait for the regular reading.
+  const pouring = !!states?.some(item => /^sensor\.[a-z0-9_]+_status$/.test(item.entity_id) && ['Brewing', 'Pouring Water', 'Steaming'].includes(item.state));
+  useEffect(() => { if (!pouring) return; const timer = setInterval(() => { if (!locked.current && !blocked.current && !document.hidden) setRefresh(value => value + 1); }, 4000); return () => clearInterval(timer); }, [pouring]);
   const lights = (states ?? []).filter(item => item.controllable === true && lampEntity.test(item.entity_id));
   const visible = anchors.map(anchor => { const state = lights.find(item => item.entity_id === anchor.entity_id); return {...anchor, state:state?.state ?? 'unknown', brightness:state?.brightness, can_dim:state?.can_dim}; });
   const pendingLamps = useMemo(() => queue.length ? queue : pending ? [pending] : [], [queue, pending]);
@@ -146,6 +149,11 @@ export function DashboardArea({ onSettings }: { onSettings: () => void }) {
       return true;
     } catch { return false; }
   }
+  async function runCoffee(command: CoffeeCommand): Promise<string | null> {
+    const error = await sendCoffee(command);
+    if (mounted.current && !locked.current) setRefresh(value => value + 1);
+    return error;
+  }
   async function place(position: [number, number, number] | null) {
     if (!version || !selected || (position ? !lights.some(item => item.entity_id === selected && (item.state === 'on' || item.state === 'off')) : !anchors.some(item => item.entity_id === selected))) return;
     try { await assignLamp(version, selected, position && {position}); setAnchorError(''); if (position) setSelected(''); }
@@ -167,7 +175,7 @@ export function DashboardArea({ onSettings }: { onSettings: () => void }) {
     {(!file && blockedVisible) && notice}
     {storageError && <p role="alert">Der Modellspeicher ist nicht verfügbar.</p>}
     {loading || (!file && (sync.status === 'checking' || sync.progress !== null)) || (file && info === undefined) ? <p className="dashboard3d-loading" role="status">{sync.progress === null ? 'Modell wird geladen …' : `Modell wird übertragen, ${Math.round(sync.progress * 100)} %`}</p> : file && info ? <div className="dashboard3d-stage"><Suspense fallback={<p className="dashboard3d-loading" role="status">3D-Ansicht wird geladen …</p>}>
-      <ApartmentStage file={file} info={info} anchors={anchors} states={states} pending={pendingLamps} blocked={blockedVisible || coordinator === 'unavailable' || (coordinator !== 'idle' && !pendingLamps.length)} notice={notice || sharedHint} onSettings={onSettings} onMedia={runMedia}
+      <ApartmentStage file={file} info={info} anchors={anchors} states={states} pending={pendingLamps} blocked={blockedVisible || coordinator === 'unavailable' || (coordinator !== 'idle' && !pendingLamps.length)} notice={notice || sharedHint} onSettings={onSettings} onMedia={runMedia} onCoffee={runCoffee}
         onSwitch={(entities, on) => void switchLamps(entities, on)} onBrightness={(entities, value) => void dimLamps(entities, value)}
         onLink={async (entity, partner, name) => { if (!version) return false; try { await linkLamps(version, entity, partner, name); return true; } catch { return false; } }}
         onAssign={async (entity, spot, name) => { if (!version) return false; try { await assignLamp(version, entity, spot && {position:spot.position, spot:spot.id, ...(name ? {name} : {})}); return true; } catch { return false; } }} />

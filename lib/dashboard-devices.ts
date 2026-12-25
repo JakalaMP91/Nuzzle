@@ -1,7 +1,7 @@
 import type { SceneDevice } from './dashboard-scene.ts';
 import type { MediaInfo } from './home-assistant-media.ts';
 
-type Reading = { entity_id: string; state: string; media?: MediaInfo };
+type Reading = { entity_id: string; state: string; controllable?: boolean; options?: string[]; media?: MediaInfo };
 export type DeviceStatus = { known: boolean; active: boolean; attention: boolean; label: string; details: string[]; progress: number | null; badge: string | null };
 
 // States of the WashData integration.
@@ -55,9 +55,24 @@ function speaker({ entities }: SceneDevice, states: Reading[] | null): DeviceSta
   return { known: true, active, attention: false, label, details: active || item.state === 'paused' ? [media?.title ?? media?.source, media?.title ? media?.artist : undefined].filter(value => value !== undefined) : [], progress: null, badge: null };
 }
 
+// The model names the mode sensor; its siblings follow the naming of the GaggiMate integration.
+export type CoffeeControls = { machine: string; mode: string | null; profile: string | null; profiles: string[]; steam: boolean; running: string | null; phase: string | null; idle: boolean; low: boolean; can: { mode: boolean; profile: boolean; start: boolean; stop: boolean } };
+export function coffeeControls({ entities }: SceneDevice, states: Reading[] | null): CoffeeControls | null {
+  const machine = entities.mode?.match(/^sensor\.([a-z0-9_]+)_mode$/)?.[1];
+  if (!machine) return null;
+  const find = (entity: string) => states?.find(item => item.entity_id === entity), may = (entity: string) => find(entity)?.controllable === true;
+  const options = find(`select.${machine}_mode`)?.options ?? [], status = reading(states, `sensor.${machine}_status`);
+  return { machine, mode: reading(states, `select.${machine}_mode`), profile: reading(states, `select.${machine}_profile`), steam: options.includes('Steam'),
+    profiles: (find(`select.${machine}_profile`)?.options ?? []).filter(name => !/^\[utility\]/i.test(name.trim())),
+    running: status === null || status === 'Idle' ? null : coffeeRunning[status] ?? status, idle: status === 'Idle', phase: reading(states, `sensor.${machine}_process_phase`), low: reading(states, `sensor.${machine}_water_tank_low`) === 'Active',
+    can: { mode: may(`select.${machine}_mode`), profile: may(`select.${machine}_profile`), start: may(`button.${machine}_start_brew`), stop: may(`button.${machine}_stop_brew`) } };
+}
+
+const coffeeRunning: Record<string, string> = { Brewing: 'Espresso läuft', 'Pouring Water': 'Heißwasser läuft', Steaming: 'Dampf läuft', Grinding: 'Mahlt' };
 const coffeeModes: Record<string, string> = { steam: 'Dampf', 'hot water': 'Heißwasser', grind: 'Mahlen' };
 // Without a mode entity, standby is recognised by the target temperature 0.
-function coffee({ entities }: SceneDevice, states: Reading[] | null): DeviceStatus {
+function coffee(device: SceneDevice, states: Reading[] | null): DeviceStatus {
+  const { entities } = device, controls = coffeeControls(device, states);
   const mode = reading(states, entities.mode), current = numeric(states, entities.current), target = numeric(states, entities.target);
   if (mode === null && target === null) return unavailable;
   const active = mode !== null ? !/^(standby|off|aus|0)$/i.test(mode) : target! > 0;
@@ -67,5 +82,6 @@ function coffee({ entities }: SceneDevice, states: Reading[] | null): DeviceStat
   if (current !== null) details.push(target ? `${degrees(current)} von ${degrees(target)}` : degrees(current));
   const special = mode && coffeeModes[mode.toLowerCase()];
   if (special || profile) details.push(special || profile!);
-  return { known: true, active, attention: false, label: heating ? 'Heizt auf' : target && current !== null ? 'Bereit' : 'An', details, progress: heating ? Math.max(0, Math.min(100, (current - 20) / (target - 20) * 100)) : null, badge: current !== null ? degrees(current, 0) : null };
+  if (controls?.low) details.push('Wassertank fast leer');
+  return { known: true, active, attention: false, label: controls?.running ? controls.running : heating ? 'Heizt auf' : target && current !== null ? 'Bereit' : 'An', details, progress: heating ? Math.max(0, Math.min(100, (current - 20) / (target - 20) * 100)) : null, badge: current !== null ? degrees(current, 0) : null };
 }
