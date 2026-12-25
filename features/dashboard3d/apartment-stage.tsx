@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ArrowLeft, Bot, ChevronDown, Coffee, Droplets, Lamp, LampCeiling, LampDesk, Lightbulb, LightbulbOff, Link2, Maximize, Moon, MoonStar, Power, RectangleHorizontal, Settings2, Sparkles, Speaker, Star, Sun, SunMoon, Tv, WashingMachine, Wind, X, type LucideIcon } from 'lucide-react';
 import type { SceneDevice, SceneInfo, SceneLamp, SceneRoom } from '@/lib/dashboard-scene';
 import { daylight } from '@/lib/dashboard-view';
@@ -23,7 +23,9 @@ type DeviceView = SceneDevice & { status: DeviceStatus };
 type Mood = 'auto' | 'day' | 'night';
 const icons: Record<string, LucideIcon> = { bulb: Lightbulb, bar: RectangleHorizontal, tv: Tv, string: Sparkles, pendant: LampCeiling, tube: RectangleHorizontal, mirror: Lightbulb, table: LampDesk, star: Star };
 const deviceIcons: Record<string, LucideIcon> = { washer: WashingMachine, dryer: Wind, coffee: Coffee, speaker: Speaker, robot: Bot };
-const moodKey = 'nuzzle-dashboard-mood';
+const moodKey = 'nuzzle-dashboard-mood', sheetKey = 'nuzzle-dashboard-sheet';
+// Share of the stage covered by the panel on a phone; the stylesheet holds the same standard size.
+const standardSheet = .46, tallSheet = .85, lowSheet = .2;
 const nextMood: Record<Mood, Mood> = { auto: 'day', day: 'night', night: 'auto' };
 const moodLabel: Record<Mood, string> = { auto: 'Licht nach Tageszeit', day: 'Tagansicht', night: 'Nachtansicht' };
 const percent = (brightness: number) => Math.max(1, Math.round(brightness / 255 * 100));
@@ -55,6 +57,8 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
   const [goodNight, setGoodNight] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [mood, setMood] = useState<Mood>(() => { try { const value = localStorage.getItem(moodKey); return value === 'day' || value === 'night' ? value : 'auto'; } catch { return 'auto'; } });
+  const [sheet, setSheet] = useState<number | null>(() => { try { const value = Number(localStorage.getItem(sheetKey)); return value >= lowSheet && value <= tallSheet ? value : null; } catch { return null; } });
+  const pull = useRef<{ id: number; y: number; height: number; next: number | null; moved: boolean } | null>(null);
   const [sun, setSun] = useState(() => daylight(new Date()));
   const light = mood === 'day' ? 1 : mood === 'night' ? 0 : sun;
 
@@ -127,7 +131,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
     const base = host.current?.getBoundingClientRect(), side = panel.current?.getBoundingClientRect(), bar = dock.current?.getBoundingClientRect();
     const result = { top: 60, right: 12, bottom: 12, left: 12 };
     if (!base) return result;
-    if (side) { if (side.width < base.width * .7) result.right = base.right - side.left + 12; else result.bottom = base.bottom - side.top + 12; }
+    if (side) { if (side.width < base.width * .7) result.right = base.right - side.left + 12; else result.bottom = Math.min(base.bottom - side.top + 12, base.height * .68); }
     else if (bar) result.bottom = base.bottom - bar.top + 10;
     return result;
   };
@@ -161,6 +165,31 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
   useEffect(() => { const timer = setInterval(() => setSun(daylight(new Date())), 300000); return () => clearInterval(timer); }, []);
   useEffect(() => { try { localStorage.setItem(moodKey, mood); } catch { /* The choice then lasts for this visit only. */ } }, [mood]);
 
+  function resize(next: number | null) {
+    setSheet(next); try { if (next === null) localStorage.removeItem(sheetKey); else localStorage.setItem(sheetKey, String(next)); } catch { /* The size then lasts for this visit only. */ }
+    requestAnimationFrame(() => engine.current?.fit(insets()));
+  }
+  // The bar and the empty part of the header pull the panel; buttons in the header stay buttons.
+  const grip = {
+    onPointerDown(event: PointerEvent<HTMLElement>) {
+      const height = panel.current?.offsetHeight ?? 0, above = event.currentTarget.tagName === 'HEADER' && (event.target as Element).closest('button');
+      if (above || !event.isPrimary || event.button || !matchMedia('(max-width: 700px)').matches) return;
+      pull.current = { id: event.pointerId, y: event.clientY, height, next: sheet, moved: false }; event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove(event: PointerEvent<HTMLElement>) {
+      const held = pull.current, full = stage.current?.clientHeight ?? 0; if (!held || held.id !== event.pointerId || !full) return;
+      if (Math.abs(event.clientY - held.y) > 5) held.moved = true;
+      if (held.moved) { held.next = Math.min(tallSheet, Math.max(lowSheet, (held.height + held.y - event.clientY) / full)); setSheet(held.next); }
+    },
+    onPointerUp(event: PointerEvent<HTMLElement>) {
+      const held = pull.current; if (!held || held.id !== event.pointerId) return; pull.current = null;
+      if (held.moved) resize(held.next); else if (event.currentTarget.tagName !== 'HEADER') resize((sheet ?? standardSheet) > standardSheet ? null : tallSheet);
+    },
+    onPointerCancel() { const held = pull.current; pull.current = null; if (held?.moved) resize(held.next); },
+  };
+  const bar = <div className="home3d-grip" role="separator" aria-orientation="horizontal" tabIndex={0} aria-label="Größe des Bedienbereichs" aria-valuemin={lowSheet * 100} aria-valuemax={tallSheet * 100} aria-valuenow={Math.round((sheet ?? standardSheet) * 100)} {...grip}
+    onKeyDown={event => { const step = event.key === 'ArrowUp' ? .1 : event.key === 'ArrowDown' ? -.1 : 0; if (step) { event.preventDefault(); resize(Math.min(tallSheet, Math.max(lowSheet, (sheet ?? standardSheet) + step))); } else if (event.key === 'Enter') resize(null); }} />;
+
   function key(event: KeyboardEvent) {
     const steps: Record<string, () => void> = { ArrowLeft: () => engine.current?.orbit(-.2, 0), ArrowRight: () => engine.current?.orbit(.2, 0), ArrowUp: () => engine.current?.orbit(0, -.15), ArrowDown: () => engine.current?.orbit(0, .15), '+': () => engine.current?.zoom(.8), '-': () => engine.current?.zoom(1.25), Escape: () => zone ? endDrawing() : open(null) };
     if (event.target === event.currentTarget && steps[event.key]) { event.preventDefault(); steps[event.key](); }
@@ -175,7 +204,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
       if (group[0] !== lamp) return null;
       const apart = split.includes(lamp.link!), lit = group.filter(item => item.on), dimmable = lit.length > 0 && lit.every(item => item.canDim && item.brightness !== undefined);
       const joined: LampView = { ...lamp, id: `link:${lamp.link}`, label: lamp.link!, on: lit.length > 0, known: group.every(item => item.known), switchable: group.some(item => item.switchable), canDim: dimmable, brightness: dimmable ? Math.max(...lit.map(item => item.brightness!)) : undefined, busy: group.some(item => item.busy) };
-      return <li key={joined.id} className="home3d-link"><ul><LampRow lamp={joined} note={lit.length && lit.length < group.length ? `${lit.length} von ${group.length} an` : undefined} busy={!!pending.length} setup={false} onEdit={() => {}} onToggle={() => toggle(lamp, group)} onBrightness={value => onBrightness(lit.map(item => item.entity!), value)}
+      return <li key={joined.id} className={`home3d-link${apart ? ' is-apart' : ''}`}><ul><LampRow lamp={joined} note={lit.length && lit.length < group.length ? `${lit.length} von ${group.length} an` : undefined} busy={!!pending.length} setup={false} onEdit={() => {}} onToggle={() => toggle(lamp, group)} onBrightness={value => onBrightness(lit.map(item => item.entity!), value)}
         extra={<button type="button" className="home3d-split" aria-expanded={apart} aria-label={`${lamp.link} ${apart ? 'wieder gemeinsam schalten' : 'einzeln schalten'}`} onClick={() => setSplit(value => apart ? value.filter(item => item !== lamp.link) : [...value, lamp.link!])}><Link2 aria-hidden="true" /><ChevronDown aria-hidden="true" /></button>} />{apart && group.map(row)}</ul></li>;
     });
   }
@@ -210,13 +239,13 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
     {zone && robot ? <section ref={panel} className="home3d-panel" aria-label="Bereich reinigen">
       <header><button type="button" className="home3d-icon" aria-label="Zeichnen abbrechen" onClick={endDrawing}><X aria-hidden="true" /></button><div><h2>Bereich reinigen</h2><p>{room?.name ?? 'Ganze Wohnung'}</p></div></header>
       <ZonePanel robot={robot} rect={zone.rect} onStart={() => { if (zone.rect) void robot.cleanZone(zone.rect).then(done => { if (done) { engine.current?.draw(null); setZone(null); setFocus(null); } }); }} />
-    </section> : room || setup ? <section ref={panel} className="home3d-panel" aria-label={setup ? 'Lampen verbinden' : room!.name}>
-      <header>
+    </section> : room || setup ? <section ref={panel} className="home3d-panel" aria-label={setup ? 'Lampen verbinden' : room!.name} style={sheet === null ? undefined : { '--sheet': `${sheet * 100}%` } as CSSProperties}>
+      {bar}<header {...grip}>
         <button type="button" className="home3d-icon" aria-label={setup ? 'Fertig' : 'Zur Übersicht'} onClick={() => { setSetup(false); open(null); }}>{setup ? <X aria-hidden="true" /> : <ArrowLeft aria-hidden="true" />}</button>
         <div><h2>{setup ? 'Lampen verbinden' : room!.name}</h2>{!setup && <Climate item={info.climate?.find(item => item.room === room!.id)} states={states} />}<p>{setup ? `${connected.length} von ${lamps.length} verbunden, gilt für alle Geräte` : roomSummary(lamps.filter(lamp => lamp.room === room!.id))}</p></div>
         {!setup && <RoomSwitch room={room!} lamps={lamps} busy={!!pending.length} onSwitch={switchRoom} />}
       </header>
-      <ul>{setup ? info.rooms.map(item => <li key={item.id} className="home3d-group"><h3>{item.name}</h3><ul>{lamps.filter(lamp => lamp.room === item.id).map(row)}</ul></li>) : <>{roomRows(lamps.filter(lamp => lamp.room === room!.id))}{robot && cleaner && <RoomCleaning key={room!.id} alone={cleaner.room !== room!.id} room={room!} robot={robot} status={cleaner.status} onDraw={() => draw(room!.id)} />}{devices.filter(device => device.room === room!.id).map(device => device.kind === 'vacuum' ? robot && <RobotCard key={device.id} name={device.name} robot={robot} status={device.status} aim={aim?.id === device.id ? aim : null} map={robotMap} onMap={setRobotMap} onDraw={() => draw(null)} /> : device.kind === 'speaker' ? <MediaCard key={device.id} name={device.name} status={device.status} player={player(device)} run={onMedia} aim={aim?.id === device.id ? aim : null} /> : device.kind === 'coffee' && coffeeControls(device, states)?.can.mode ? <CoffeeCard key={device.id} name={device.name} status={device.status} controls={coffeeControls(device, states)!} run={onCoffee} aim={aim?.id === device.id ? aim : null} /> : <DeviceRow key={device.id} device={device} />)}</>}</ul>
+      <ul className={setup ? undefined : 'home3d-tiles'}>{setup ? info.rooms.map(item => <li key={item.id} className="home3d-group"><h3>{item.name}</h3><ul>{lamps.filter(lamp => lamp.room === item.id).map(row)}</ul></li>) : <>{roomRows(lamps.filter(lamp => lamp.room === room!.id))}{robot && cleaner && <RoomCleaning key={room!.id} alone={cleaner.room !== room!.id} room={room!} robot={robot} status={cleaner.status} onDraw={() => draw(room!.id)} />}{devices.filter(device => device.room === room!.id).map(device => device.kind === 'vacuum' ? robot && <RobotCard key={device.id} name={device.name} robot={robot} status={device.status} aim={aim?.id === device.id ? aim : null} map={robotMap} onMap={setRobotMap} onDraw={() => draw(null)} /> : device.kind === 'speaker' ? <MediaCard key={device.id} name={device.name} status={device.status} player={player(device)} run={onMedia} aim={aim?.id === device.id ? aim : null} /> : device.kind === 'coffee' && coffeeControls(device, states)?.can.mode ? <CoffeeCard key={device.id} name={device.name} status={device.status} controls={coffeeControls(device, states)!} run={onCoffee} aim={aim?.id === device.id ? aim : null} /> : <DeviceRow key={device.id} device={device} />)}</>}</ul>
     </section> : <div className="home3d-dock" ref={dock} role="group" aria-label="Räume">
       {info.rooms.map(item => <div key={item.id} className={`home3d-chip${lamps.some(lamp => lamp.room === item.id && lamp.on) ? ' is-on' : ''}`}><button type="button" onClick={() => open(item.id)}><strong>{item.name}</strong><small>{roomSummary(lamps.filter(lamp => lamp.room === item.id))}</small></button><RoomSwitch room={item} lamps={lamps} busy={!!pending.length} onSwitch={switchRoom} /></div>)}
     </div>}
@@ -232,7 +261,7 @@ function Climate({ item, states }: { item: { temperature?: string; humidity?: st
 
 function DeviceRow({ device: { name, icon, status } }: { device: DeviceView }) {
   const Icon = deviceIcons[icon] ?? Power;
-  return <li className={`home3d-row home3d-machine${status.active ? ' is-active' : ''}`}>
+  return <li className={`home3d-row home3d-machine${status.active ? ' is-active' : ''}${status.active || status.attention || status.badge ? ' is-wide' : ''}`}>
     <span className={`home3d-icon${status.active ? ' is-active' : status.attention ? ' is-done' : ''}`}><Icon aria-hidden="true" /></span>
     <div><span>{name}</span><small>{[status.label, ...status.details].join(' · ')}</small>{status.progress !== null && <div className="home3d-progress" role="progressbar" aria-label={`${name} Fortschritt`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(status.progress)}><i style={{width: `${status.progress}%`}} /></div>}</div>
     {status.badge && <b className="home3d-badge">{status.badge}</b>}

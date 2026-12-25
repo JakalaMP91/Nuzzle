@@ -83,7 +83,7 @@
 .home3d .dashboard3d-notice { top: 66px; left: 12px; z-index: 4; padding: .7rem .9rem; border-radius: 16px; font-size: .84rem; box-shadow: 0 6px 24px #0003; }
 
 @media (max-width: 700px) {
-  .home3d-panel { inset: auto 0 0; width: auto; max-height: 46%; border-radius: 26px 26px 0 0; border-width: 1px 0 0; }
+  .home3d-panel { inset: auto 0 0; width: auto; max-height: var(--sheet, 46%); border-radius: 26px 26px 0 0; border-width: 1px 0 0; }
   .home3d-dock::before, .home3d-dock::after { content: none; }
 }
 @media (prefers-reduced-motion: reduce) { .home3d *, .home3d { animation: none !important; transition: none !important; } }
@@ -165,3 +165,29 @@
 .home3d.is-drawing .home3d-view { cursor: crosshair; }
 .home3d-robot :is(.home3d-start, .home3d-stop) svg { fill: none; }
 .home3d-queue { margin-top: 8px; } .home3d-queue > strong { font-size: .86rem; } .home3d-queue ol { margin: 0; padding: 0; list-style: none; } .home3d-queue li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 44px; font-size: .88rem; } .home3d-queue li + li { border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+
+/* Tiles in a room: two columns for lamps, full width for everything with its own controls. */
+.home3d-panel header { padding: 10px 10px 6px; gap: .6rem; } .home3d-panel header > div { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .6rem; } .home3d-panel header h2 { flex: 1 0 100%; line-height: 1.2; } .home3d-panel header .home3d-climate { font-size: .8rem; }
+.home3d-panel > .home3d-tiles { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: dense; gap: 6px; padding: 2px 10px 10px; }
+.home3d-tiles > li, .home3d-tiles .home3d-link.is-apart .home3d-row { border-radius: 16px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.home3d-tiles > :is(.home3d-coffee, .home3d-media, .home3d-link, .is-wide) { grid-column: 1 / -1; }
+.home3d-panel .home3d-tiles > li:is(.home3d-coffee, .home3d-media) { margin: 0; padding: 6px; border-radius: 16px; }
+.home3d-tiles .home3d-row { position: relative; gap: .5rem; min-height: 52px; padding: 4px; } .home3d-tiles .home3d-row > div { padding-right: 4px; } .home3d-tiles .home3d-row > div > span { font-size: .84rem; line-height: 1.2; overflow-wrap: anywhere; } .home3d-tiles .home3d-row small { display: block; font-size: .72rem; line-height: 1.25; }
+.home3d-tiles :is(.home3d-power, .home3d-icon) { width: 44px; height: 44px; border-radius: 13px; } .home3d-tiles .home3d-row input[type=range] { height: 26px; margin: 0; }
+.home3d-tiles .home3d-row input[type=range]::-webkit-slider-runnable-track { height: 7px; } .home3d-tiles .home3d-row input[type=range]::-moz-range-track { height: 7px; } .home3d-tiles .home3d-row input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -6.5px; } .home3d-tiles .home3d-row input[type=range]::-moz-range-thumb { width: 20px; height: 20px; }
+.home3d-tiles .home3d-split { min-width: 34px; height: 44px; } .home3d-tiles .home3d-split svg:first-child { display: none; }
+.home3d-tiles .home3d-link.is-apart { padding: 0; } .home3d-tiles .home3d-link.is-apart > ul { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; padding: 0 4px 4px; } .home3d-tiles .home3d-link.is-apart > ul > li:first-child { grid-column: 1 / -1; background: none; } .home3d-tiles .home3d-link > ul > li + li { margin-left: 0; }
+.home3d-tiles .home3d-badge { padding-right: 6px; } .home3d-tiles .home3d-track { gap: .5rem; } .home3d-tiles .home3d-track strong { font-size: .88rem; } .home3d-tiles .home3d-track small { line-height: 1.25; } .home3d-tiles .home3d-cover-art { width: 44px; height: 44px; border-radius: 11px; }
+.home3d-tiles .home3d-track > :is(button, .home3d-robot-row) { margin-left: -2px; } .home3d-tiles .home3d-controls { margin-top: 2px; }
+.home3d-tiles .home3d-icon.is-go { background: var(--robot) !important; color: var(--robot-ink) !important; } .home3d-tiles .home3d-icon.is-open { background: color-mix(in srgb, var(--robot) 24%, transparent) !important; }
+.home3d-modes { margin-top: 6px; } .home3d-modes button { flex-direction: row; gap: 5px; min-height: 44px; font-size: .76rem; } .home3d-modes svg { width: 16px; height: 16px; }
+.home3d .home3d-start, .home3d .home3d-stop { min-height: 44px; margin-top: 6px; border-radius: 13px; font-size: .86rem; } .home3d-robot p, .home3d-coffee p { margin-top: 6px; font-size: .78rem; }
+.home3d-robot-row.is-small { gap: 4px; } .home3d .home3d-robot-row.is-small button { flex: none; width: 44px; height: 44px; margin: 0; padding: 0; } .home3d .home3d-robot-row button.is-slim { flex: 0 0 48px; }
+.home3d-line { display: flex; gap: 6px; margin-top: 6px; } .home3d-line:empty { display: none; } .home3d-line .home3d-profile { flex: 1; min-width: 0; margin: 0; } .home3d-line .home3d-profile span { display: none; } .home3d-line .home3d-profile select { width: 100%; min-height: 44px; } .home3d .home3d-line .home3d-start { flex: 1; width: auto; margin: 0; }
+.home3d-robot > .home3d-picks { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 6px -6px 0; padding: 0 6px; } .home3d-robot > .home3d-picks::-webkit-scrollbar { display: none; } .home3d .home3d-robot > .home3d-picks button { flex: none; }
+.home3d-options .home3d-profile { margin-top: 4px; } .home3d-options .home3d-profile span { flex: 0 0 5rem; } .home3d-options .home3d-profile select { min-height: 44px; } .home3d-more { margin-top: 2px; }
+.home3d-grip { display: none; }
+@media (max-width: 700px) {
+  .home3d-grip { flex: none; display: grid; place-items: center; height: 24px; margin-bottom: -10px; touch-action: none; cursor: ns-resize; } .home3d-grip::before { content: ""; width: 56px; height: 5px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 42%, transparent); transition: background .15s, width .15s; }
+  .home3d-grip:active::before { width: 76px; background: var(--primary); } .home3d-grip:focus-visible { outline: 3px solid var(--ring); outline-offset: -4px; border-radius: 26px; } .home3d-panel header { touch-action: none; user-select: none; }
+}

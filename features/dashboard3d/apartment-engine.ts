@@ -279,6 +279,8 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
     setLamps(levels: number[], instant = false) { sources.forEach((source, i) => { source.goal = levels[i] ?? 0; if (instant) source.level = source.goal; }); lightsDirty = true; invalidate(); },
     setMood(value: number, instant = false) { moodGoal = value; if (instant) mood = value; lightsDirty = true; invalidate(); },
     show(next: string | null, nextInsets: Insets) { focus = next; insets = nextInsets; fly(preset()); },
+    /** The panel changed its size: keep the angle the person chose, otherwise fit the room again. */
+    fit(nextInsets: Insets) { const kept = moved; insets = nextInsets; fly(kept ? flight?.to ?? currentView() : preset(), 250); if (kept) { moved = true; onMoved(true); } },
     orbit(theta: number, phi: number) { const view = flight?.to ?? currentView(); fly({...view, theta: view.theta + theta, phi: THREE.MathUtils.clamp(view.phi + phi, .001, controls.maxPolarAngle)}, 180); moved = true; onMoved(true); },
     zoom(factor: number) { const view = flight?.to ?? currentView(); fly({...view, radius: THREE.MathUtils.clamp(view.radius * factor, controls.minDistance, controls.maxDistance)}, 180); moved = true; onMoved(true); },
     refresh() { dirty = true; invalidate(); },

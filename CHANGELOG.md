@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.39.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Die Karte des Saugroboters wird angenommen. Home Assistant kennzeichnet das PNG als JPEG, deshalb wies Nuzzle sie bisher ab. Jetzt zählt der Inhalt der Datei.
+- Kompaktere Kacheln in den Räumen: Lampen in zwei Spalten, Raumreinigung in einer Zeile, Kaffeeprofil und Start nebeneinander. Reinigungsart, Einstellungen und Routinen des Roboters stehen hinter „Optionen“.
+- Auf dem Handy lässt sich der Bedienbereich am Balken oben größer oder kleiner ziehen. Antippen wechselt zwischen groß und Standardgröße. Das Gerät merkt sich die Größe.
+
 ## 0.38.0
 
 Am 25.12.2026 veröffentlicht.

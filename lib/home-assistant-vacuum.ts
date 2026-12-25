@@ -64,9 +64,10 @@ export async function handleVacuumRead(request: Request, config: VacuumConfig, i
     if (part === 'map') {
       if (!roles.map) return fail(404, 'Keine Karte.');
       const response = await call(`/api/image_proxy/${roles.map}`);
-      if (!response.ok || response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'image/png') throw new Error();
-      const bytes = await response.arrayBuffer();
-      if (!bytes.byteLength || bytes.byteLength > 5_000_000) throw new Error();
+      if (!response.ok) throw new Error();
+      // Home Assistant labels this PNG as JPEG, so the content decides and not the header.
+      const bytes = await response.arrayBuffer(), start = new Uint8Array(bytes.slice(0, 8));
+      if (bytes.byteLength > 5_000_000 || ![137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => start[i] === byte)) throw new Error();
       return new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
     }
     if (part === 'position') {

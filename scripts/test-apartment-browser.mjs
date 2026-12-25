@@ -138,6 +138,13 @@ try {
   await pair.getByRole('button', { name: /einzeln schalten/ }).click(); assert.equal(await pair.locator('.home3d-row').count(), 3); commands = [];
   await pair.locator('.home3d-row').nth(2).getByRole('button', { name: /ausschalten/ }).click(); await pair.getByText('1 von 2 an').waitFor(); assert.deepEqual(commands.map(item => item.entity_id), ['light.b']);
   if (shots) await page.screenshot({ path: `${shots}/phone-linked.png` });
+  // The bar on top of the panel: drag up for more tiles, drag down for more home, tap for the standard size.
+  const sheet = page.locator('.home3d-panel'), tall = async () => (await sheet.boundingBox()).height, bar = page.locator('.home3d-grip'), pull = async distance => { const box = await bar.boundingBox(), x = box.x + 40, y = box.y + 8; await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + distance, { steps: 5 }); await page.mouse.up(); await page.waitForTimeout(150); };
+  const standard = await tall(); commands = []; await pull(120); const low = await tall(); assert.ok(Math.abs(standard - 120 - low) < 4, `smaller ${standard} ${low}`); await pull(-60); assert.ok(Math.abs(await tall() - low - 60) < 4); if (shots) await page.screenshot({ path: `${shots}/phone-low.png` });
+  await page.reload(); await page.locator('.app-shell').waitFor(); await phone.open(); await ready(page); await phone.chip('Raum links').locator('button').first().click(); await page.waitForTimeout(500); assert.ok(Math.abs(await tall() - low - 60) < 4, 'size is remembered');
+  await bar.click({ position: { x: 40, y: 8 } }); await page.waitForTimeout(150); assert.ok(await tall() >= standard - 4); if (shots) await page.screenshot({ path: `${shots}/phone-tall.png` }); await bar.focus(); await bar.press('Enter'); await page.waitForTimeout(100); assert.ok(Math.abs(await tall() - standard) < 90); assert.equal(commands.length, 0, 'pulling never switches');
+  await pair.getByRole('button', { name: /einzeln schalten/ }).click();
+  console.log('PASS panel is pulled to another size and remembers it');
   console.log('PASS linked lamps switch together and one by one');
 
   await page.getByRole('button', { name: 'Zur Übersicht' }).click(); await page.locator('.home3d-playing').getByText('Testlied').waitFor(); music = [];
