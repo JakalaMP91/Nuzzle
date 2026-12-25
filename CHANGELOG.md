@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.29.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Lokale 3D-Lampenmarkierungen mit bestätigter Ein-/Aus-Steuerung und Helligkeitsschritten für nachweislich dimmbare Lampen ergänzt. Zuordnungen bleiben lokal und sind an die Modellrevision gebunden.
+- Verdeckte oder überlappende Markierungen ausblenden; Platzierung auch per Tastatur, offline entfernbare Zuordnungen und vereinfachte lokale Beleuchtung ergänzen.
+- Ausstehende und unbestätigte Lampenbefehle in Tabs desselben Browserprofils sperren; eine Momentaufnahme bestätigt den Abschluss nicht. Die Freigabe erfordert eine ausdrückliche Risiko-Bestätigung.
+- Modell- und Zuordnungsänderungen gegen die Befehlsvorbereitung bis zum Absenden sperren; ohne Web Locks bleiben Änderungen und Steuerung gesperrt. Unbestätigte Befehle bleiben auch ohne Modell prüfbar.
+- Keine echte Geräteprüfung oder Aktivierung von Infrastruktur durchgeführt.
+
 ## 0.28.1
 
 - 3D-Modelle in den Einstellungen lokal speichern, ersetzen und löschen; GLB-Dateien einschließlich nicht endlicher Geometriedaten vor dem Ersetzen prüfen und konkurrierende Änderungen erkennen. Ansichten und Tabs werden abgeglichen.

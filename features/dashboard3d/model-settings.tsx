@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Box, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { deleteDashboardModel, ModelChangedError, saveDashboardModel } from '@/lib/dashboard-model-storage';
+import { ModelBusyError } from '@/lib/dashboard-model-lock';
 import { useDashboardModel } from './use-dashboard-model';
 
 export function ModelSettings() {
@@ -17,13 +18,13 @@ export function ModelSettings() {
     try { const { validateModel } = await import('./validate-model'); await validateModel(chosen); }
     catch { setError('Das Modell ist ungültig oder wird nicht unterstützt. Das bisherige Modell bleibt erhalten.'); setWorking(false); return; }
     try { if (!snapshot) throw new Error('Storage unavailable'); await saveDashboardModel(chosen, snapshot.version); setError(''); }
-    catch (cause) { setError(cause instanceof ModelChangedError ? 'Das Modell wurde in einem anderen Tab geändert. Bitte erneut prüfen.' : 'Das Modell wurde nicht gespeichert. Bitte Browserspeicher und freien Speicherplatz prüfen.'); }
+    catch (cause) { setError(cause instanceof ModelBusyError ? 'Modelländerung gesperrt: Ein Befehl wird vorbereitet oder Web Locks sind nicht verfügbar.' : cause instanceof ModelChangedError ? 'Das Modell wurde in einem anderen Tab geändert. Bitte erneut prüfen.' : 'Das Modell wurde nicht gespeichert. Bitte Browserspeicher und freien Speicherplatz prüfen.'); }
     finally { setWorking(false); }
   }
   async function remove() {
-    setWorking(true);
+    setWorking(true); setError('');
     try { if (!snapshot) throw new Error('Storage unavailable'); await deleteDashboardModel(snapshot.version); setError(''); }
-    catch (cause) { setError(cause instanceof ModelChangedError ? 'Das Modell wurde in einem anderen Tab geändert. Bitte erneut prüfen.' : 'Das Modell konnte nicht gelöscht werden.'); }
+    catch (cause) { setError(cause instanceof ModelBusyError ? 'Modelländerung gesperrt: Ein Befehl wird vorbereitet oder Web Locks sind nicht verfügbar.' : cause instanceof ModelChangedError ? 'Das Modell wurde in einem anderen Tab geändert. Bitte erneut prüfen.' : 'Das Modell konnte nicht gelöscht werden.'); }
     finally { setWorking(false); }
   }
   return <div className="settings-card model-settings">

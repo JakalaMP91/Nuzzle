@@ -23,7 +23,7 @@ try {
  await page.goto('http://localhost'); await page.locator('.app-shell').waitFor();
  await page.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();
  assert.equal(await page.locator('.dashboard3d input[type=file]').count(), 0, 'model import belongs in settings only');
- assert.equal(haRequests, 0, 'Home Assistant is not contacted before expansion');
+
  await page.getByRole('button',{name:'Zu den Einstellungen'}).click({timeout:5000});
  await page.getByLabel('3D-Modell auswählen').waitFor({timeout:5000});
  await page.getByText('nur in diesem Browser',{exact:false}).waitFor({timeout:5000});
@@ -289,10 +289,7 @@ try {
  await page.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();
  await page.getByRole('button',{name:'Zu den Einstellungen'}).waitFor();
  assert.equal(requestBodies.some(body => body.includes(glb)), false, 'model bytes are never sent in requests');
- assert.equal(haRequests, 0);
- await page.locator('summary').filter({hasText:'Home Assistant'}).click();
- await page.getByRole('alert').filter({hasText:'Home Assistant ist nicht verfügbar'}).waitFor();
- assert.equal(haRequests, 1, 'Home Assistant is requested only when opened');
+ assert.ok(haRequests > 0, 'dashboard reads Home Assistant while visible');
  console.log('PASS replace and delete persist');
  await context.close();
  const broken = await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});

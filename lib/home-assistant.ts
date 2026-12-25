@@ -3,6 +3,16 @@ type Identity = (request: Request) => Promise<string | null>;
 type VpcService = { fetch(resource: string, init: RequestInit): Promise<Response> };
 type Config = LightConfig & { HA_VPC?: VpcService };
 const headers = { "Cache-Control": "no-store" };
+const dimModes = new Set(['brightness', 'color_temp', 'hs', 'xy', 'rgb', 'rgbw', 'rgbww', 'white']);
+const modes = new Set(['unknown', 'onoff', ...dimModes]);
+function canDim(attributes: Record<string, unknown>): boolean {
+  if ('supported_color_modes' in attributes) {
+    const value = attributes.supported_color_modes;
+    return Array.isArray(value) && value.length > 0 && value.every(mode => typeof mode === 'string' && modes.has(mode)) && value.some(mode => dimModes.has(mode));
+  }
+  const features = attributes.supported_features;
+  return typeof features === 'number' && Number.isSafeInteger(features) && features >= 0 && (features & 1) === 1;
+}
 
 export async function handleHomeAssistantStates(request: Request, config: Config, identity: Identity): Promise<Response> {
   const user = await identity(request);
@@ -26,7 +36,7 @@ export async function handleHomeAssistantStates(request: Request, config: Config
       if (!body || typeof body !== "object" || !("entity_id" in body) || body.entity_id !== id || !("state" in body) || typeof body.state !== "string" || body.state.length > 255) throw new Error();
       const attributes = 'attributes' in body && body.attributes && typeof body.attributes === 'object' ? body.attributes as Record<string, unknown> : {};
       const brightness = attributes.brightness;
-      return { entity_id: id, state: body.state, ...(controllable.includes(id) ? { controllable: true } : {}), ...(id.startsWith('light.') && Number.isInteger(brightness) && (brightness as number) >= 1 && (brightness as number) <= 255 ? { brightness } : {}) };
+      return { entity_id: id, state: body.state, ...(controllable.includes(id) ? { controllable: true } : {}), ...(id.startsWith('light.') && canDim(attributes) ? { can_dim: true } : {}), ...(id.startsWith('light.') && Number.isInteger(brightness) && (brightness as number) >= 1 && (brightness as number) <= 255 ? { brightness } : {}) };
     }));
     return Response.json({ states }, { headers });
   } catch {
