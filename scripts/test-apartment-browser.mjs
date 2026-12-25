@@ -14,7 +14,8 @@ const css = ['app/globals.css', 'app/diary.css', 'features/dashboard3d/dashboard
 const service = createDashboardSyncService({ db: sqliteTestDb(['0015_dashboard_model.sql']).db, identify: async () => 'test@example.test' });
 const lights = { 'light.a': { state: 'off', can_dim: true }, 'light.b': { state: 'off', can_dim: true }, 'light.c': { state: 'unavailable' } };
 const sensors = { 'sensor.w_state': 'running', 'sensor.w_phase': 'Spülen', 'sensor.w_remaining': '34', 'sensor.w_progress': '60', 'sensor.temp': '21.6', 'sensor.hum': '57.98' };
-const box = { state: 'playing', media: { title: 'Testlied', artist: 'Testband', volume: 20, cover: 'abc', can: ['play', 'pause', 'next', 'previous', 'volume', 'browse'] } }; let music = [];
+const box = { state: 'playing', media: { title: 'Testlied', artist: 'Testband', volume: 20, cover: 'abc', shuffle: false, can: ['play', 'pause', 'next', 'previous', 'volume', 'shuffle', 'browse', 'library'] } }; let music = [];
+const own = { title: 'Eigene Liste', type: 'music', id: 'library://playlist/1', kind: 'playlist', play: true, expand: true, owners: ['Anna'] }, other = { ...own, title: 'Fremde Liste', id: 'library://playlist/2', owners: ['Ben'] }, song = { title: 'Lied Eins', type: 'music', id: 'library://track/1', artist: 'Testband', kind: 'track', play: true, expand: false };
 const coffee = { mode: 'Standby', profile: 'Klassik', status: 'Idle' }; let brew = [], brewError = null;
 const coffeeStates = () => [{ entity_id: 'sensor.k_mode', state: coffee.mode }, { entity_id: 'sensor.k_selected_profile', state: coffee.profile }, { entity_id: 'sensor.k_status', state: coffee.status }, { entity_id: 'sensor.k_current', state: '93' }, { entity_id: 'sensor.k_target', state: coffee.mode === 'Standby' ? '0' : '93' }, { entity_id: 'select.k_mode', state: coffee.mode, controllable: true, options: ['Standby', 'Brew', 'Steam', 'Hot Water', 'Grind'] }, { entity_id: 'select.k_profile', state: coffee.profile, controllable: true, options: ['Klassik', 'Turbo', '[Utility] Descale'] }, { entity_id: 'button.k_start_brew', state: 'unknown', controllable: true }, { entity_id: 'button.k_stop_brew', state: 'unknown', controllable: true }];
 let commands = [], failOn = null;
@@ -32,7 +33,9 @@ async function device(viewport) {
     if (url.pathname === '/api/home-assistant/media') {
       if (request.method() === 'GET') return route.fulfill({ status: 404, json: {} });
       const command = request.postDataJSON(); music.push(command);
-      if (command.action === 'browse') return route.fulfill({ json: { items: command.id ? [{ title: 'Preset Eins', type: 'music', id: '1', play: true, expand: false }] : [{ title: 'Presets', type: 'folder', id: 'p', play: false, expand: true }] } });
+      if (command.action === 'browse') return route.fulfill({ json: { items: [song] } });
+      if (command.action === 'library' || command.action === 'search') return route.fulfill({ json: { items: command.query ? [song, other] : command.kind === 'playlist' ? [own, other] : [], me: 'Anna', people: ['Anna', 'Ben'], missing: [] } });
+      if (command.action === 'shuffle') { box.media.shuffle = command.shuffle; return route.fulfill({ json: { entity_id: command.entity_id, ...box } }); }
       if (command.action === 'volume') box.media.volume = command.volume; else box.state = command.action === 'pause' ? 'paused' : 'playing';
       return route.fulfill({ json: { entity_id: command.entity_id, ...box } });
     }
@@ -126,11 +129,21 @@ try {
   console.log('PASS linked lamps switch together and one by one');
 
   await page.getByRole('button', { name: 'Zur Übersicht' }).click(); await page.locator('.home3d-playing').getByText('Testlied').waitFor(); music = [];
-  await page.getByRole('button', { name: 'Testbox pausieren' }).click(); await page.locator('.home3d-playing').waitFor({ state: 'detached' }); assert.deepEqual(music, [{ entity_id: 'media_player.box', action: 'pause' }]);
+  await page.getByRole('button', { name: 'Testbox pausieren' }).click(); await page.getByRole('button', { name: 'Testbox abspielen' }).waitFor(); assert.deepEqual(music, [{ entity_id: 'media_player.box', action: 'pause' }]);
+  await page.getByRole('button', { name: 'Testbox: nächster Titel' }).click(); await page.waitForFunction(() => !document.querySelector('.home3d-playing .home3d-play').disabled); assert.equal(music.at(-1).action, 'next'); if (shots) await page.screenshot({ path: `${shots}/phone-overview-music.png` });
+  await page.getByRole('button', { name: 'Testbox pausieren' }).click(); await page.getByRole('button', { name: 'Testbox abspielen' }).waitFor();
   await phone.chip('Raum rechts').locator('button').first().click(); await page.getByRole('button', { name: 'Testbox abspielen' }).click(); await page.getByRole('button', { name: 'Testbox pausieren' }).waitFor();
   const loud = page.getByLabel('Testbox Lautstärke'); music = []; await loud.focus(); await loud.press('ArrowRight'); await page.waitForFunction(() => document.querySelector('.home3d-controls label small')?.textContent === '21'); assert.deepEqual(music, [{ entity_id: 'media_player.box', action: 'volume', volume: 21 }]);
-  await page.getByRole('button', { name: 'Musik wählen für Testbox' }).click(); await page.getByRole('button', { name: 'Presets' }).click(); await page.getByRole('button', { name: 'Preset Eins' }).click(); await page.getByRole('dialog').waitFor({ state: 'detached' });
-  assert.deepEqual(music.at(-1), { entity_id: 'media_player.box', action: 'start', type: 'music', id: '1' });
+  await page.getByRole('button', { name: 'Musik wählen für Testbox' }).click(); const picker = page.getByRole('dialog'); await picker.getByText('Fremde Liste').waitFor();
+  assert.deepEqual(await picker.locator('h3').allInnerTexts(), ['Deine Playlists', 'Playlists von Ben']); if (shots) await page.screenshot({ path: `${shots}/phone-music.png` });
+  await picker.getByLabel('Musik suchen').fill('lied'); await picker.getByText('Lied Eins').waitFor(); assert.deepEqual(music.at(-1), { entity_id: 'media_player.box', action: 'search', query: 'lied' }); assert.deepEqual(await picker.locator('h3').allInnerTexts(), ['Playlists', 'Titel']);
+  await picker.locator('li button').filter({ hasText: 'Fremde Liste' }).click(); await picker.getByText('Lied Eins').waitFor(); await picker.getByRole('button', { name: 'Zufällig' }).click(); await picker.waitFor({ state: 'detached' });
+  assert.deepEqual(music.at(-1), { entity_id: 'media_player.box', action: 'start', type: 'music', id: 'library://playlist/2', shuffle: true, owner: 'Ben' });
+  await page.getByRole('button', { name: 'Testbox Zufallswiedergabe' }).click(); await page.waitForFunction(() => document.querySelector('.home3d-shuffle').getAttribute('aria-pressed') === 'true'); assert.deepEqual(music.at(-1), { entity_id: 'media_player.box', action: 'shuffle', shuffle: true });
+  await page.getByRole('button', { name: 'Zur Übersicht' }).click(); commands = []; const burning = Object.entries(lights).filter(([, light]) => light.state === 'on').map(([id]) => id); assert.ok(burning.length);
+  await page.getByRole('button', { name: 'Gute Nacht: alle Lampen ausschalten' }).click(); await page.getByText('Alles aus', { exact: true }).waitFor(); assert.deepEqual(commands.map(item => item.entity_id).sort(), burning.sort()); assert.ok(Object.values(lights).every(light => light.state !== 'on')); assert.equal(await page.getByRole('button', { name: /^Gute Nacht/ }).count(), 0);
+  console.log('PASS good night switches off exactly the lamps that are on');
+  await phone.chip('Raum rechts').locator('button').first().click();
   console.log('PASS speaker is paused, resumed, adjusted and started from the selection');
 
   const card = page.locator('.home3d-coffee'), stop = card.getByRole('button', { name: 'Stopp' }); await card.getByRole('button', { name: 'Testmaschine einschalten' }).click(); await card.getByText('Bereit', { exact: false }).waitFor();

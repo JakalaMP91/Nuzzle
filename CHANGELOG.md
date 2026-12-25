@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.34.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Musikbereich für Music Assistant: Suche nach Titeln, Interpreten, Alben und Playlists, Mediathek mit Covern, Wiedergabe der Reihe nach oder zufällig. Ordner von Home Assistant wie Kamera oder Sprachausgabe erscheinen nicht mehr.
+- Mehrere Personen mit eigenem Musikkonto: eigene Einträge stehen oben, die der anderen sind farbig gekennzeichnet. Neue optionale Einstellungen `HA_MUSIC_ASSISTANT` und `HA_MUSIC_USERS`.
+- Musik in der Gesamtansicht steuern: Start, Pause, vor, zurück und Lautstärke. Pausierte Musik bleibt dort stehen.
+- „Gute Nacht“: ein Mond neben der Lampenzahl schaltet alle eingeschalteten Lampen aus.
+
 ## 0.33.0
 
 Am 25.12.2026 veröffentlicht.

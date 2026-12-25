@@ -15,6 +15,8 @@ declare namespace Cloudflare {
     HA_CONTROL_LIGHTS?: string;
     HA_CONTROL_MEDIA?: string;
     HA_CONTROL_COFFEE?: string;
+    HA_MUSIC_ASSISTANT?: string;
+    HA_MUSIC_USERS?: string;
     HA_CONTROL_USERS?: string;
     HA_VPC?: { fetch(resource: string, init: RequestInit): Promise<Response> };
     NEST_VAPID_PUBLIC_KEY?: string;

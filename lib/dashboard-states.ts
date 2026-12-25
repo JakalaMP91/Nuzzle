@@ -1,5 +1,6 @@
 import { lampEntity } from './dashboard-anchors.ts';
 import type { MediaInfo, MediaItem } from './home-assistant-media.ts';
+import type { MusicAnswer } from './home-assistant-music.ts';
 
 export type DashboardState = { media?: MediaInfo; options?: string[]; entity_id: string; state: string; controllable?: boolean; can_dim?: boolean; brightness?: number };
 
@@ -26,7 +27,7 @@ export async function sendCoffee(command: CoffeeCommand): Promise<string | null>
   return command.action === 'stop' ? 'Stopp nicht bestätigt. Bitte sofort an der Maschine stoppen.' : 'Nicht bestätigt; möglicherweise ausgeführt. Bitte an der Maschine prüfen.';
 }
 
-export type MediaCommand = { entity_id: string; action: 'play' | 'pause' | 'next' | 'previous' } | { entity_id: string; action: 'volume'; volume: number } | { entity_id: string; action: 'start'; type: string; id: string };
+export type MediaCommand = { entity_id: string; action: 'play' | 'pause' | 'next' | 'previous' } | { entity_id: string; action: 'volume'; volume: number } | { entity_id: string; action: 'shuffle'; shuffle: boolean } | { entity_id: string; action: 'start'; type: string; id: string; shuffle?: boolean; owner?: string };
 async function mediaRequest(body: object): Promise<Record<string, unknown>> {
   const response = await fetch('/api/home-assistant/media', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error('Speaker did not answer');
@@ -41,4 +42,9 @@ export async function browseMedia(entity_id: string, parent?: MediaItem): Promis
   const result = await mediaRequest({ entity_id, action: 'browse', ...(parent ? { type: parent.type, id: parent.id } : {}) });
   if (!Array.isArray(result.items)) throw new Error('Invalid answer');
   return result.items as MediaItem[];
+}
+export async function readMusic(entity_id: string, wanted: { kind: string } | { query: string }): Promise<MusicAnswer> {
+  const result = await mediaRequest({ entity_id, action: 'query' in wanted ? 'search' : 'library', ...wanted }) as MusicAnswer;
+  if (!Array.isArray(result.items) || !Array.isArray(result.people) || !Array.isArray(result.missing)) throw new Error('Invalid answer');
+  return result;
 }
