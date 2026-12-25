@@ -15,7 +15,7 @@ Die React-Oberfläche nutzt TypeScript und das Next-App-Router-Modell. Vinext un
 Browser/PWA ── lokale Daten und Geräteeinstellungen
      │
      ├── Cloudflare Access ── Worker: app/api/* ── D1 (DB)
-     │                                  ├── Gemini: Rezeptimport und Tagebuch-KI
+     │                                  ├── Savant oder Gemini, Whisper: Rezeptimport und Tagebuch-KI
      │                                  └── Web-Push-Dienst
      └── Service Worker: public/sw.js      ▲
                          Worker-Cron ───────┘
@@ -37,11 +37,11 @@ Das Ernährungstagebuch nutzt einen separaten API-Endpunkt und die D1-Migration 
 
 Die Tagebuch-API verwendet die gemeinsame Zuordnung in `NEST_COMMENT_AUTHORS` für die durch Cloudflare Access verifizierte Adresse. Mehrere ausdrücklich zugeordnete Adressen können dasselbe persönliche Tagebuch öffnen. Im Abweichungsablauf speichert die App zuerst die Basis und öffnet anschließend den verknüpften Entwurf. Die Gruppen-ID erlaubt auch das spätere Ergänzen einer eigenen Mahlzeit. Die API prüft beim Schreiben die Freigabe und Revision und bestätigt bei identischer Wiederholung einen bereits erfolgten Schreibvorgang. Gelöschte Inhalte werden aus der Datenbankzeile entfernt. Die kurze Rücknahme hält die Daten im Arbeitsspeicher der Seite.
 
-Die KI-Route verwendet den vorhandenen `GEMINI_API_KEY`. Bei der Musteranalyse liest sie die aktuellen eigenen Einträge und prüft Auswahl und Revisionen vor der Übertragung. Der Tagebuch-Cron nutzt die bestehende Push-Infrastruktur. Medikamentenerinnerungen nennen fällige Medikamente. Sonstige Tagebuch- und Symptomerinnerungen verwenden neutrale Texte. Die Versandtests verwenden lokale Datenbanken und simulierte Empfänger.
+Die KI-Route verwendet `SUBQ_API_KEY` oder `GEMINI_API_KEY`. `lib/ai-models.ts` liest die Auswahl der angemeldeten Person aus ihrem Tagebuchprofil; ist sie nicht lesbar, wird nichts gesendet. `lib/ai-savant.ts` liefert Antworten im Gemini-Format, damit beide Anbieter dieselbe Auswertung nutzen. `lib/ai-speech.ts` schreibt Aufnahmen auf Deutsch mit. Bei Fehlern wechselt Nuzzle den Anbieter nicht. Bei der Musteranalyse liest sie die aktuellen eigenen Einträge und prüft Auswahl und Revisionen vor der Übertragung. Der Tagebuch-Cron nutzt die bestehende Push-Infrastruktur. Medikamentenerinnerungen nennen fällige Medikamente. Sonstige Tagebuch- und Symptomerinnerungen verwenden neutrale Texte. Die Versandtests verwenden lokale Datenbanken und simulierte Empfänger.
 
 Die gemeinsame Fotobeschreibung gilt für die gesamte KI-Anfrage. Kategorien und optionaler Freitext sind dem jeweiligen Bild zugeordnet. Medikamentenvorlagen ohne festen Zeitpunkt werden wie die übrigen Vorlagen im Tagebuchprofil gespeichert und stehen zur manuellen Einnahmeerfassung bereit. Einzelne Mahlzeiten für die andere Person nutzen dieselbe serverseitige Schreibfreigabe wie gemeinsame Mahlzeiten.
 
-Zutaten können Menge, Einheit und Beschreibung separat speichern. Der Editor und der Export lesen auch ältere Freitextmengen und Bereiche. Die Fotoerfassung bereitet bis zu vier Ausschnitte im Browser vor. Sie überträgt die Ausschnitte erst beim Auswerten zusammen mit den jeweiligen Beschreibungen in einer Gemini-Anfrage. Datumseinträge für Symptome verwenden intern Mitternacht mit einer separaten Kennzeichnung. Anzeige, Export und KI behandeln sie als Datum ohne Uhrzeit. Die Auswertung zählt sichtbare Einträge und verwendet die eingegebene Symptomdauer oder ein bekanntes Zeitintervall.
+Zutaten können Menge, Einheit und Beschreibung separat speichern. Der Editor und der Export lesen auch ältere Freitextmengen und Bereiche. Die Fotoerfassung bereitet bis zu vier Ausschnitte im Browser vor. Sie überträgt die Ausschnitte erst beim Auswerten zusammen mit den jeweiligen Beschreibungen in einer KI-Anfrage. Datumseinträge für Symptome verwenden intern Mitternacht mit einer separaten Kennzeichnung. Anzeige, Export und KI behandeln sie als Datum ohne Uhrzeit. Die Auswertung zählt sichtbare Einträge und verwendet die eingegebene Symptomdauer oder ein bekanntes Zeitintervall.
 
 Die additive Migration `0008_diary_partner_intakes.sql` ergänzt die Schreibfreigabe für Einnahmen und einen Index für Mahlzeiten-Gruppen. Sie wurde am 02.12.2026 produktiv angewendet. Das Speichern beider Mahlzeiten und der zugeordneten Einnahmen erfolgt atomar. Die API prüft für jede Zeile Person, Kategorie, Freigabe und Zugehörigkeit zur Mahlzeit. Bei erlaubtem Eintragen von Einnahmen liefert sie dem Partner die auswählbaren Medikamentenvorlagen. Das übrige Profil, Erinnerungseinstellungen und nicht zum Lesen freigegebene Einträge bleiben privat.
 
@@ -49,7 +49,7 @@ Die additive Migration `0008_diary_partner_intakes.sql` ergänzt die Schreibfrei
 
 Mahlzeiten speichern den Portionsbruchteil als `portionFraction` oder einen eigenen Zahlenfaktor als `portionMultiplier` in den vorhandenen Eintragsdaten. Zutatenmengen und Nährwertschätzungen bleiben auf Basis der gesamten erfassten Mahlzeit gespeichert. Editor, Export und KI-Musteranalyse berechnen die tatsächlich verzehrten Mengen daraus. Alte Freitextportionen bleiben als Hinweis erhalten.
 
-Die Nährwertaktualisierung übermittelt die aktuelle Zutatenliste mit ihren Ausgangsmengen an Gemini und übernimmt die Schätzung in den Mahlzeitenentwurf. Änderungen am Portionsfaktor beeinflussen die Anzeige. Eine geänderte Zutatenliste kennzeichnet eine vorhandene Schätzung bis zur Aktualisierung als veraltet.
+Die Nährwertaktualisierung übermittelt die aktuelle Zutatenliste mit ihren Ausgangsmengen an das gewählte KI-Modell und übernimmt die Schätzung in den Mahlzeitenentwurf. Änderungen am Portionsfaktor beeinflussen die Anzeige. Eine geänderte Zutatenliste kennzeichnet eine vorhandene Schätzung bis zur Aktualisierung als veraltet.
 
 Die Mahlzeitenkopie verwendet eine Vorlage aus den lebensmittelbezogenen Feldern und startet mit einer eigenen Eintrags-ID. Dieselbe Vorlage speichert Nuzzle als Favorit im persönlichen Tagebuchprofil. Termin, Gruppenzuordnung, persönliche Notiz und Medikamenteneinnahmen werden getrennt erfasst.
 
@@ -103,7 +103,7 @@ Modell- und Zuordnungsschreibvorgänge verwenden denselben exklusiven, browserlo
 
 Cloudflare Access schützt den Worker. `lib/household-auth.ts` prüft zusätzlich das signierte Access-Token und den zugelassenen Nutzer für geschützte APIs. Die Benutzerzuordnung liegt in `lib/household-identity.ts`. Access-Einstellungen und erlaubte Konten nicht aus dem Code ableiten oder verändern, ohne die bestehende Konfiguration zu prüfen.
 
-`app/api/recipe-import/route.ts` verarbeitet Rezepttext, Links und Dateien mit Gemini. Die Extraktion und Nachbearbeitung liegen in `lib/recipe-*`. Der Aufruf erfolgt erst nach Nutzeraktion. Der Schlüssel liegt lokal in `.env.local` oder produktiv als Worker-Secret.
+`app/api/recipe-import/route.ts` verarbeitet Rezepttext, Links und Dateien mit dem gewählten KI-Modell. Die Extraktion und Nachbearbeitung liegen in `lib/recipe-*`. Der Aufruf erfolgt erst nach Nutzeraktion. Der Schlüssel liegt lokal in `.env.local` oder produktiv als Worker-Secret.
 
 `public/sw.js` empfängt Push und behandelt Benachrichtigungsklicks; er ist kein Offline-Cache. `lib/use-push-notifications.ts`, `app/api/push/route.ts` und `lib/push-*` verwalten Anmeldung und Versand. Der Worker-Scheduler meldet neue Kommentare aus aktualisierten App-Versionen an die Geräte des jeweils anderen Kontos und neue Aufgaben des anderen Kontos an relevante Empfänger, prüft Aufgabentermine und, falls pro Gerät aktiviert, Einkaufsereignisse regelmäßig. Ein explizites `createdAt` verhindert nachträgliche Neumeldungen alter Aufgaben. Geräteeinstellungen liegen in `push_subscription`. Einkaufsmeldungen werden aus noch vorhandenen Einträgen und der Einkaufshistorie mit Karenzzeit abgeleitet. Die gerätebezogene Push-Diagnose erfasst technische Kategorien und Statuscodes lokal sowie im bestehenden Versandprotokoll; der Export filtert Endpunkte, Aufgaben-IDs und Inhalte. Eine technische Prüfsumme verknüpft Versand und Geräteereignisse. Details und Grenzen stehen in `push-benachrichtigungen.md`.
 

@@ -7,6 +7,7 @@ import { isHeadacheDetails, isHeadacheTitle, isSymptomImpact } from "./diary-sym
 import { activityKinds, isActivityName, validActivityDetails, validActivityPresets } from "./diary-activity.ts";
 import { validSymptomReminders } from "./diary-symptom-reminders.ts";
 import { validHiddenDiaryKinds } from "./diary-tracking.ts";
+import { validAiModels } from "./ai-models.ts";
 
 export type Person = "PersonB" | "PersonA";
 export const diaryKinds = ["meal", "symptom", "stress", "sleep", "medication", "stool", ...activityKinds, "checkin", "profile", "reminder", "analysis"] as const;
@@ -128,6 +129,7 @@ function validKindData(kind: Kind, data: Record<string, unknown>, at: string, ti
       (data.symptomColors == null || validSymptomColors(data.symptomColors)) &&
       (data.symptomReminders === undefined || validSymptomReminders(data.symptomReminders)) &&
       (data.hiddenDiaryKinds === undefined || validHiddenDiaryKinds(data.hiddenDiaryKinds)) &&
+      (data.aiModels === undefined || validAiModels(data.aiModels)) &&
       (data.mealFavorites == null || validMealFavorites(data.mealFavorites)) &&
       (data.activityPresets === undefined || validActivityPresets(data.activityPresets)) &&
       [data.favorites, data.medTemplates].every(items => items == null || (Array.isArray(items) && items.every(i => typeof i === "string"))) &&

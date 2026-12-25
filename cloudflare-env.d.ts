@@ -2,6 +2,7 @@ declare namespace Cloudflare {
   interface Env {
     DB?: D1Database;
     BUCKET?: R2Bucket;
+    AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
     NEST_ACCESS_TEAM_DOMAIN?: string;
     NEST_ACCESS_AUDIENCE?: string;
     NEST_ALLOWED_EMAILS?: string;

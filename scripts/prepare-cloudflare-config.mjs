@@ -17,6 +17,8 @@ config.name = worker;
 config.topLevelName = worker;
 config.workers_dev = true;
 config.preview_urls = false;
+// Workers AI transcribes voice notes; it needs no key.
+config.ai = { binding: "AI" };
 config.d1_databases[0].database_name = databaseName;
 config.d1_databases[0].database_id = databaseId;
 await writeFile(output, JSON.stringify(config, null, 2) + "\n", { flag: "w" });

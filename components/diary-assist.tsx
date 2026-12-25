@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { analysisCategories, berlinNow, daysBefore, selectionEntries, selectionVersion } from "@/lib/diary-assist";
+import { aiModelLabels, aiModels } from "@/lib/ai-models";
 import type { AnalysisCategory, Finding, Selection } from "@/lib/diary-assist";
 import type { Entry, Person } from "@/lib/diary-model";
 import { diaryEntryTime } from "@/lib/diary-display";
@@ -54,6 +55,7 @@ export function DiaryAnalysis({entries,person,day,onSave,onEvidence}:{entries:En
   const days = available ? Math.round((Date.parse(selection.to+"T12:00Z")-Date.parse(selection.from+"T12:00Z"))/86400000)+1 : 0;
   const documented = new Set(selected.map(entry => entry.at.slice(0, 10)).filter(date => date >= selection.from && date <= selection.to)).size;
   const selectableSymptoms = [...new Set(entries.filter(entry=>entry.person===person && entry.kind==="symptom").map(entry=>entry.title))].sort();
+  const profile = entries.find(entry => entry.kind === "profile" && entry.person === person);
   const saved = entries.filter(entry=>entry.person===person && entry.kind==="analysis").sort((a,b)=>b.at.localeCompare(a.at));
   async function save(item:Entry) {
     setSaving(true);setSaveError("");
@@ -73,7 +75,7 @@ export function DiaryAnalysis({entries,person,day,onSave,onEvidence}:{entries:En
     {!preview && <button type="button" onClick={()=>setPreview(true)}>Muster analysieren</button>}
     {preview && <><div className="assist-row"><h3>Musteranalyse für {person}</h3>
       {!saving && <button type="button" onClick={()=>{op.cancel();setPreview(false);}}>Schließen</button>}</div>
-      <fieldset disabled={op.busy||saving}><legend>Auswahl für Gemini</legend>
+      <fieldset disabled={op.busy||saving}><legend>Auswahl für die KI</legend>
         <div className="assist-row"><label>Von<input type="date" value={selection.from} max={selection.to||today} onChange={e=>setSelection({...selection,from:e.target.value})}/></label>
         <label>Bis<input type="date" value={selection.to} min={selection.from} max={today} onChange={e=>setSelection({...selection,to:e.target.value})}/></label></div>
         {Object.entries(analysisCategories).map(([key,title])=><label key={key} className="assist-check"><input type="checkbox" checked={selection.categories.includes(key as AnalysisCategory)} onChange={e=>setSelection({...selection,categories:e.target.checked?[...selection.categories,key as AnalysisCategory]:selection.categories.filter(value=>value!==key)})}/>{title}</label>)}
@@ -82,7 +84,7 @@ export function DiaryAnalysis({entries,person,day,onSave,onEvidence}:{entries:En
       </fieldset>
       <p>{selected.length} ausgewählte Einträge{days > 0 && ". " + documented + " von " + days + " Tagen mit Angaben in dieser Auswahl"}.</p>
       {documented<days && <p>Erfassungslücken begrenzen die Aussagekraft möglicher Muster.</p>}
-      <p>Beim Start erhält Gemini Zeiten und Angaben der ausgewählten Kategorien. Namen der Konten, frühere Analysen und Fotos werden ausgelassen.</p>
+      <p>Beim Start erhält {aiModelLabels[aiModels(profile?.data.aiModels).analysis]} Zeiten und Angaben der ausgewählten Kategorien. Namen der Konten, frühere Analysen und Fotos werden ausgelassen.</p>
       {selected.length>1200 && <p>Bitte für die Analyse einen kürzeren Zeitraum auswählen.</p>}
       <button type="button" disabled={!selected.length||selected.length>1200||op.busy||saving||Boolean(pending)} onClick={start}>Analyse starten</button>
       {op.busy && !saving && <div className="assist-row"><span role="status">Analyse läuft …</span><button type="button" onClick={op.cancel}>Abbrechen</button></div>}

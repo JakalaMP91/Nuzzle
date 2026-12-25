@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.35.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Unter „Einstellungen → KI-Modelle“ wählt jede Person je KI-Funktion zwischen Savant 1.5 und Gemini. Voreingestellt ist Savant.
+- Mit Savant schreibt Whisper bei Cloudflare Sprachaufnahmen zuerst auf Deutsch mit. Für Gemini lässt sich das bei den Mahlzeiten einschalten.
+- Links, die Nuzzle nicht selbst lesen kann, wertet weiterhin Gemini aus.
+- Für Savant ist das Secret `SUBQ_API_KEY` nötig. Fehlt es, antwortet Gemini.
+
 ## 0.34.1
 
 Am 25.12.2026 veröffentlicht.

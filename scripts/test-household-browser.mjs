@@ -358,6 +358,28 @@ try {
       await other.locator(".task-board").waitFor();
       await other.locator(".account-button").click();
       await other.locator(".sync-settings").waitFor();
+      let profile = [];
+      await other.route("**/api/diary", route => {
+        if (route.request().method() === "POST") {
+          profile = route.request().postDataJSON().entries.map(entry => ({ ...entry, revision: entry.revision + 1 }));
+          return route.fulfill({ json: { ok: true } });
+        }
+        return route.fulfill({ json: { person: "PersonB", partner: "PersonA", entries: profile, shared: [], partnerShared: [],
+          sharingRevision: 0, medicationPresets: [], partnerMedicationPresets: [] } });
+      });
+      await other.getByText("KI-Modelle", { exact: true }).click();
+      const analysis = other.getByLabel(/^Musteranalyse/);
+      assert.equal(await analysis.inputValue(), "savant");
+      await analysis.selectOption("gemini");
+      await other.getByText("Gespeichert.", { exact: true }).waitFor();
+      assert.equal(await analysis.inputValue(), "gemini");
+      assert.deepEqual(profile[0].data.aiModels, { recipe: "savant", meal: "savant", nutrition: "savant", analysis: "gemini", speech: "direct" });
+      assert.equal(await other.getByLabel(/^Sprachaufnahmen/).count(), 0, "Savant always uses Whisper");
+      await other.getByLabel(/^Mahlzeiten/).selectOption("gemini");
+      await other.getByLabel(/^Sprachaufnahmen/).click();
+      await other.waitForFunction(() => [...document.querySelectorAll("label")].some(label => label.textContent.includes("Whisper auf Deutsch") && label.querySelector("input")?.checked));
+      assert.equal(profile[0].data.aiModels.speech, "whisper");
+      if (process.env.AI_SHOT) await other.screenshot({ path: process.env.AI_SHOT });
       assert.equal((await page.evaluate(snapshot)).data.items.length, before - 1);
       assert.equal(await page.evaluate(() => localStorage.getItem("nest-local-v1")), null);
       assert.equal(await page.evaluate(() => "items" in JSON.parse(localStorage.getItem("nest-ui-v1"))), false);

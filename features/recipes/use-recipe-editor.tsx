@@ -585,7 +585,7 @@ export function useRecipeEditor(
             <DialogTitle>Rezept hinzufügen</DialogTitle>
             <DialogDescription>
               Link, Text, Fotos oder PDFs erkennen lassen und das Ergebnis vor dem Speichern prüfen. Die Eingabe wird
-              dafür an Gemini gesendet.
+              dafür an das KI-Modell aus deinen Einstellungen gesendet.
             </DialogDescription>
           </DialogHeader>
           <div className="import-options">

@@ -332,7 +332,7 @@ export function DiaryMealFields({ entry, recipes, favorites, onRemoveFavorite, r
             onDiscard={() => setPhotos(current => current.filter(item => item.id !== activePhoto.id))} />
           <label>Beschreibung für alle Fotos (optional)<textarea rows={2} maxLength={maxMealPhotoDescription}
             value={photoDescription} onChange={event => setPhotoDescription(event.target.value)} /></label>
-          <small>Beim Auswerten gehen die gewählten Ausschnitte und deine Angaben an Gemini.</small>
+          <small>Beim Auswerten gehen die gewählten Ausschnitte und deine Angaben an das KI-Modell aus deinen Einstellungen.</small>
           <Button type="button" onClick={() => analyze({ source: "Foto", photos, text: photoDescription.trim() })}><Sparkles />{photos.length === 1 ? "Foto auswerten" : "Fotos gemeinsam auswerten"}</Button>
         </>}
       </section>}
@@ -348,7 +348,7 @@ export function DiaryMealFields({ entry, recipes, favorites, onRemoveFavorite, r
         </details>
       </div>}
       {mic !== "idle" && <div className="diary-meal-source">
-        <small role="status">{mic === "waiting" ? "Warte auf Mikrofonzugriff …" : "Aufnahme läuft. Beim Auswerten wird sie an Gemini gesendet."}</small>
+        <small role="status">{mic === "waiting" ? "Warte auf Mikrofonzugriff …" : "Aufnahme läuft. Beim Auswerten wird sie an die KI aus deinen Einstellungen gesendet."}</small>
         <div className="diary-actions">
           {mic === "recording" && <Button type="button" onClick={() => stopRecording(true)}><Square />Stoppen und auswerten</Button>}
           <Button type="button" variant="outline" onClick={() => stopRecording(false)}>Verwerfen</Button>
@@ -426,7 +426,7 @@ export function DiaryMealFields({ entry, recipes, favorites, onRemoveFavorite, r
         {nutritionRequest && operation.error && <p className="diary-meal-error" role="alert">{operation.error}</p>}
       </details>
       {!readOnly && <Button className="diary-nutrition-refresh" type="button" size="icon" variant="ghost"
-        aria-label="Nährwerte aktualisieren" title="Nährwerte mit Gemini aktualisieren"
+        aria-label="Nährwerte aktualisieren" title="Nährwerte mit KI aktualisieren"
         disabled={!canRefreshNutrition || inputBusy} onClick={refreshNutrition}><RefreshCw /></Button>}
     </div>}
     {!readOnly && ingredientSheet !== null && <DiaryIngredientSheet

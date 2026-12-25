@@ -4,6 +4,8 @@ import { analysisPayload, berlinNow, resolveEvidence, selectionEntries, selectio
 import type { Entry, Person } from "./diary-model.ts";
 import { diaryIngredientQuantity, diaryIngredientText, nutritionEstimate } from "./diary-ingredient.ts";
 import { shoppingUnits } from "./recipe-quantity.ts";
+import { askSavant, type AiPart } from "./ai-savant.ts";
+import type { AiModels } from "./ai-models.ts";
 import { maxMealPhotoDescription, maxMealPhotoPayloadChars, maxMealPhotos, mealPhotoCategories } from "./diary-assist-photo.ts";
 
 type Dependencies = {
@@ -11,6 +13,9 @@ type Dependencies = {
   identify: (request: Request) => Promise<Person|null>;
   snapshot: (request: Request, person: Person) => Promise<Response>;
   key?: string;
+  savantKey?: string;
+  models?: (person: Person) => Promise<AiModels>;
+  transcribe?: (audio: string) => Promise<string>;
   send: typeof fetch;
 };
 const text = z.string().trim();
@@ -62,7 +67,7 @@ export async function handleDiaryAssist(request: Request, deps: Dependencies) {
   const person = await deps.identify(request);
   if (!person) return json({error:"Bitte mit deinem Nuzzle-Konto anmelden."}, 401);
   const key = deps.key;
-  if (!key) return json({error:"Die KI ist in Nuzzle noch nicht eingerichtet. Die manuelle Erfassung ist verfügbar."}, 503);
+  if (!key && !deps.savantKey) return json({error:"Die KI ist in Nuzzle noch nicht eingerichtet. Die manuelle Erfassung ist verfügbar."}, 503);
   const maxBytes = 7_100_000;
   if (Number(request.headers.get("content-length")) > maxBytes) return json({error:"Die Aufnahme ist zu groß."}, 413);
   const reader = request.body?.getReader();
@@ -84,7 +89,7 @@ export async function handleDiaryAssist(request: Request, deps: Dependencies) {
   let system: string;
   let url: string | null = null;
   let selected: Entry[] = [];
-  const parts: ({text:string}|{inlineData:{mimeType:string;data:string}})[] = [];
+  const parts: AiPart[] = [];
   if (input.mode === "analysis") {
     if (input.person !== person) return json({error:"Analysen sind nur für das eigene Tagebuch verfügbar."}, 403);
     if (input.selection.to > berlinNow().slice(0,10)) return json({error:"Bitte einen Zeitraum bis einschließlich heute auswählen."}, 400);
@@ -139,13 +144,37 @@ export async function handleDiaryAssist(request: Request, deps: Dependencies) {
       if (input.images && input.images.length > 1) system += " Fasse alle Fotos zu genau einem Mahlzeitvorschlag zusammen. Zähle wiederholt gezeigte Teller, Zutaten und Portionen nur einmal. Berücksichtige erkennbare weitere Gänge.";
     }
   }
+  let savant = false;
+  let whisper = false;
+  if (deps.models && !url) {
+    try {
+      const models = await deps.models(person);
+      savant = Boolean(deps.savantKey) && models[input.mode === "analysis" || input.mode === "nutrition" ? input.mode : "meal"] === "savant";
+      whisper = models.speech === "whisper";
+    }
+    catch { return json({error:"Deine KI-Auswahl konnte nicht geladen werden. Bitte erneut versuchen."}, 503); }
+  }
+  const audio = "audio" in input && parts.some(part => "inlineData" in part && part.inlineData.mimeType === "audio/wav") ? input.audio : undefined;
+  // Savant cannot listen; without speech recognition Gemini keeps evaluating the recording.
+  if (savant && audio && !deps.transcribe) savant = false;
+  if (!savant && !key) return json({error:"Gemini ist in Nuzzle noch nicht eingerichtet. Die manuelle Erfassung ist verfügbar."}, 503);
+  if (audio && deps.transcribe && (savant || whisper)) {
+    let spoken: string;
+    try { spoken = (await deps.transcribe(audio)).slice(0, 6000); }
+    catch { return json({error:"Die Spracherkennung ist gerade nicht verfügbar. Bitte erneut versuchen oder Text eingeben."}, 502); }
+    if (!spoken) return json({error:"In der Aufnahme wurde keine Sprache erkannt. Bitte erneut versuchen."}, 422);
+    if (input.mode === "transcribe") return json({text:spoken});
+    parts.splice(0, parts.length, {text:spoken});
+  }
   try {
-    const response = await deps.send("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
-      method:"POST", headers:{"Content-Type":"application/json","x-goog-api-key":key},
+    const response = savant ? await askSavant({key:deps.savantKey!, send:deps.send, system, parts,
+      signal:AbortSignal.any([request.signal, AbortSignal.timeout(90000)])}) : await deps.send("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
+      method:"POST", headers:{"Content-Type":"application/json","x-goog-api-key":key!},
       signal:AbortSignal.any([request.signal, AbortSignal.timeout(60000)]),
       body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:"user",parts}],generationConfig:{temperature:0.15,maxOutputTokens:8192,...(!url && {responseMimeType:"application/json"})}, ...(url && {tools:[{url_context:{}}]})}),
     });
-    if (!response.ok) return json({error:response.status === 429 ? "Das KI-Nutzungslimit ist erreicht. Bitte später erneut versuchen." : "Gemini ist gerade nicht verfügbar. Deine Eingaben bleiben erhalten."}, 502);
+    if (!response.ok) return json({error:response.status === 429 ? "Das KI-Nutzungslimit ist erreicht. Bitte später erneut versuchen." : response.status === 402 ? "Das Savant-Guthaben ist aufgebraucht. In den Einstellungen kannst du auf Gemini wechseln."
+      : savant ? "Savant ist gerade nicht verfügbar. Deine Eingaben bleiben erhalten. In den Einstellungen kannst du auf Gemini wechseln." : "Gemini ist gerade nicht verfügbar. Deine Eingaben bleiben erhalten."}, 502);
     const result = await response.json() as {candidates?:{content?:{parts?:{text?:string;thought?:boolean}[]};urlContextMetadata?:{urlMetadata?:{urlRetrievalStatus?:string;retrievedUrl?:string}[]}}[]};
     const first = result.candidates?.[0];
     if (url && !first?.urlContextMetadata?.urlMetadata?.some(page => page.urlRetrievalStatus === "URL_RETRIEVAL_STATUS_SUCCESS" && page.retrievedUrl && normalizeRecipeUrl(page.retrievedUrl) === url)) return json({error:"Der Link konnte nicht gelesen werden. Du kannst Text oder ein Foto verwenden."},422);
