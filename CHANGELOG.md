@@ -1,5 +1,24 @@
 # Änderungen
 
+## 0.37.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Warteschlange für den Saugroboter: weitere Räume oder die ganze Wohnung anhängen. Der Worker startet sie nacheinander, auch bei geschlossener App. Moppwaschen und Zwischenladen zählen nicht als fertig. Bei einer Störung oder nach „Beenden“ in Nuzzle hält sie an.
+- Braucht die Migration `drizzle/0016_robot_queue.sql` und die Rolle `running` in `HA_VACUUM`; ohne beides wird sie nicht angeboten.
+- Das Zeichen des Saugroboters bleibt an der Ladestation, durch die Wohnung fährt nur der Roboter selbst.
+
+## 0.36.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Saugroboter in der 3D-Ansicht: Zustand, Akku, Fortschritt und Störungen, Pause, Station, Suchen, Saugkraft, Wasser und Routinen aus der Roborock-App.
+- In jedem Raum lässt sich die Reinigung dieses Raums starten, wahlweise saugen, wischen oder beides.
+- Einen Bereich auf dem Boden aufziehen und nur diesen reinigen lassen.
+- Der Roboter fährt als 3D-Figur durch das Modell und zieht seinen Weg hinter sich her. Position und Weg liest Nuzzle aus dem Kartenbild von Home Assistant. Neue Karten kommen etwa alle 30 Sekunden, die Bewegung dazwischen ist geglättet und läuft dem Gerät um etwa diese Zeit nach.
+- Neue optionale Einstellung `HA_VACUUM`. Ohne sie bleibt der Roboter ausgeblendet oder als nicht verfügbar gekennzeichnet; er braucht außerdem einen Platz im 3D-Modell.
+- `HA_CONTROL_USERS=household` gibt die Steuerung für alle Personen frei, die Nuzzle über `NEST_COMMENT_AUTHORS` kennt. Eine zweite Adressliste entfällt damit.
+
 ## 0.35.0
 
 Am 25.12.2026 veröffentlicht.

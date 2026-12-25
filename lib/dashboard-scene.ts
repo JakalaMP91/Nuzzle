@@ -6,7 +6,7 @@ export type Vec3 = [number, number, number];
 export type SceneRoom = { id: string; name: string; rect: [number, number, number, number] };
 export type LampShape = { kind: 'point'; radius: number } | { kind: 'bar'; length: number; angle: number };
 export type SceneLamp = { id: string; name: string; room: string; icon: string; position: Vec3; texture: number; scale: number; shape: LampShape; entity?: string; link?: string };
-export type SceneDevice = { id: string; kind: 'laundry' | 'coffee' | 'speaker'; name: string; room: string; icon: string; position: Vec3; entities: Record<string, string> };
+export type SceneDevice = { id: string; kind: 'laundry' | 'coffee' | 'speaker' | 'vacuum'; name: string; room: string; icon: string; position: Vec3; entities: Record<string, string> };
 export type SceneClimate = { room: string; temperature?: string; humidity?: string };
 export type SceneInfo = { day: { texture: number; scale: number }; lamps: SceneLamp[]; rooms: SceneRoom[]; walls: { node: string; normal: Vec3 }[]; glass: string; devices?: SceneDevice[]; climate?: SceneClimate[] };
 
@@ -28,7 +28,7 @@ export function parseSceneInfo(value: unknown, textures: number): SceneInfo | nu
     (lamp.shape.kind === 'point' ? positive(lamp.shape.radius) : lamp.shape.kind === 'bar' && positive(lamp.shape.length) && Number.isFinite(lamp.shape.angle)))) return null;
   if (new Set(info.lamps.map(lamp => lamp.id)).size !== info.lamps.length || new Set(rooms.map(room => room.id)).size !== rooms.length) return null;
   if (!Array.isArray(info.walls) || info.walls.length > 16 || !info.walls.every(wall => wall && typeof wall.node === 'string' && numbers(wall.normal, 3))) return null;
-  if (info.devices !== undefined && (!Array.isArray(info.devices) || info.devices.length > 20 || new Set(info.devices.map(device => device?.id)).size !== info.devices.length || !info.devices.every(device => device && id(device.id) && ['laundry', 'coffee', 'speaker'].includes(device.kind) && text(device.name) && typeof device.icon === 'string' && rooms.some(room => room.id === device.room) && numbers(device.position, 3) && device.entities && typeof device.entities === 'object' && Object.values(device.entities).every(entity)))) return null;
+  if (info.devices !== undefined && (!Array.isArray(info.devices) || info.devices.length > 20 || new Set(info.devices.map(device => device?.id)).size !== info.devices.length || !info.devices.every(device => device && id(device.id) && ['laundry', 'coffee', 'speaker', 'vacuum'].includes(device.kind) && text(device.name) && typeof device.icon === 'string' && rooms.some(room => room.id === device.room) && numbers(device.position, 3) && device.entities && typeof device.entities === 'object' && Object.values(device.entities).every(entity)))) return null;
   if (info.climate !== undefined && (!Array.isArray(info.climate) || info.climate.length > 40 || !info.climate.every(item => item && rooms.some(room => room.id === item.room) && [item.temperature, item.humidity].every(value => value === undefined || entity(value))))) return null;
   return info as unknown as SceneInfo;
 }

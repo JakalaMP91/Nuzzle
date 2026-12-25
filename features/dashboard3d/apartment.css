@@ -153,3 +153,15 @@
 .home3d .home3d-start, .home3d .home3d-stop { display: flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; min-height: 50px; margin-top: 8px; border-radius: 15px; font-weight: 700; background: var(--coffee); color: var(--coffee-ink); } .home3d-start:disabled { opacity: .45; } .home3d .home3d-stop { background: #c93434; color: #fff; } .home3d-stop svg { fill: currentColor; }
 .home3d-coffee p { margin: 8px 2px 0; font-size: .84rem; } .home3d-coffee p[role=alert] { color: #c93434; font-weight: 600; } .home3d.is-night .home3d-coffee p[role=alert] { color: #ff9c94; }
 .home3d-ask { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .home3d-ask p { flex: 1 0 100%; margin: 0 2px 2px; font-weight: 600; } .home3d .home3d-ask button { flex: 1; min-height: 50px; } .home3d .home3d-ask .is-start { background: var(--coffee); color: var(--coffee-ink); }
+.home3d { --robot: #16857a; --robot-ink: #fff; } .home3d.is-night { --robot: #4fc4b5; --robot-ink: #04211d; }
+.home3d-robot { --coffee: var(--robot); --coffee-ink: var(--robot-ink); --machine: var(--robot); } .home3d-device.is-robot { --machine: var(--robot); --done: #d05a2a; }
+.home3d-robot-row { display: flex; gap: 6px; } .home3d .home3d-robot-row button { flex: 1; min-width: 0; }
+.home3d .home3d-robot .home3d-stop { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); } .home3d .home3d-robot :is(.home3d-start, .home3d-stop):disabled { opacity: .5; }
+.home3d-twice { display: flex; align-items: center; gap: .6rem; min-height: 44px; margin-top: 4px; font-size: .86rem; cursor: pointer; } .home3d-twice input { width: 20px; height: 20px; accent-color: var(--robot); }
+.home3d-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .home3d .home3d-picks button { display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; padding: .3rem .85rem; border-radius: 99px; font-size: .84rem; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.home3d .home3d-picks button[aria-pressed=true] { background: var(--robot); color: var(--robot-ink); } .home3d .home3d-picks button:disabled { opacity: .5; } .home3d-picks svg { width: 15px; height: 15px; }
+.home3d-more { margin-top: 8px; } .home3d-more summary { display: flex; align-items: center; min-height: 44px; font-size: .86rem; font-weight: 600; cursor: pointer; } .home3d-more summary::after { content: '+'; margin-left: auto; padding: 0 .5rem; font-size: 1.1rem; } .home3d-more[open] summary::after { content: '−'; }
+.home3d-robot p svg { width: 15px; height: 15px; vertical-align: -2px; } .home3d-zone { padding: 0 4px 4px; }
+.home3d.is-drawing .home3d-view { cursor: crosshair; }
+.home3d-robot :is(.home3d-start, .home3d-stop) svg { fill: none; }
+.home3d-queue { margin-top: 8px; } .home3d-queue > strong { font-size: .86rem; } .home3d-queue ol { margin: 0; padding: 0; list-style: none; } .home3d-queue li { display: flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 44px; font-size: .88rem; } .home3d-queue li + li { border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }

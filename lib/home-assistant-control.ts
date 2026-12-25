@@ -1,5 +1,7 @@
+import { commentAuthorForEmail } from './household-identity.ts';
+
 type VpcService = { fetch(resource: string, init: RequestInit): Promise<Response> };
-export type LightConfig = { APP_CONTROL_ORIGIN?: string; HA_TRUSTED_ORIGIN?: string; HA_ENABLED?: string; HA_URL?: string; HA_TOKEN?: string; HA_ALLOWED_ENTITIES?: string; HA_CONTROL_LIGHTS?: string; HA_CONTROL_USERS?: string; HA_VPC?: VpcService };
+export type LightConfig = { APP_CONTROL_ORIGIN?: string; HA_TRUSTED_ORIGIN?: string; HA_ENABLED?: string; HA_URL?: string; HA_TOKEN?: string; HA_ALLOWED_ENTITIES?: string; HA_CONTROL_LIGHTS?: string; HA_CONTROL_USERS?: string; NEST_COMMENT_AUTHORS?: string; HA_VPC?: VpcService };
 type Identity = (request: Request) => Promise<string | null>;
 const headers = { 'Cache-Control': 'no-store' };
 const fail = (status: number, error: string) => Response.json({ error }, { status, headers });
@@ -25,7 +27,8 @@ export const lightPermissions = (config: LightConfig, user: string | null) => co
 
 export function controlPermissions(config: LightConfig, user: string | null, released: string | undefined, kind: RegExp): string[] {
   const list = (value?: string) => (value ?? '').split(',').map(s => s.trim());
-  const users = list(config.HA_CONTROL_USERS);
+  // "household" releases everyone the app knows as a person, so a second list of addresses cannot fall behind.
+  const users = config.HA_CONTROL_USERS?.trim() === 'household' ? commentAuthorForEmail(user, config.NEST_COMMENT_AUTHORS) ? [user!] : [] : list(config.HA_CONTROL_USERS);
   const entities = list(released);
   const readable = list(config.HA_ALLOWED_ENTITIES);
   if (!user || users.length > 50 || !users.every(s => /^[^\s,@]+@[^\s,@]+$/.test(s)) || new Set(users.map(s => s.toLowerCase())).size !== users.length || !users.some(s => s.toLowerCase() === user.toLowerCase()) || entities.length > 50 || readable.length > 50 || !readable.every(s => /^[a-z0-9_]+\.[a-z0-9_]+$/.test(s)) || new Set(readable).size !== readable.length || !entities.every(s => kind.test(s) && readable.includes(s)) || new Set(entities).size !== entities.length) return [];

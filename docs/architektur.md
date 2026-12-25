@@ -99,6 +99,14 @@ Modell- und Zuordnungsschreibvorgänge verwenden denselben exklusiven, browserlo
 
 `/api/dashboard-model` prüft Access und Ursprung. `dashboard_model_chunk` hält die Datei in base64-Teilen zu 750.000 Bytes, `dashboard_state` genau eine Zeile mit Revision, aktivem Modell und Zuordnungen. Ein Modell wird erst aktiv, wenn alle Teile vollständig sind; danach entfallen ältere Teile. Eine veraltete Revision erhält 409. Die Modellkennung ist der SHA-256 der Datei und wird nach dem Laden geprüft. `lib/dashboard-sync.ts` gleicht beim Öffnen und bei Rückkehr in den Vordergrund ab.
 
+### Saugroboter
+
+`/api/home-assistant/vacuum` (`lib/home-assistant-vacuum.ts`) ist von der Zustandsroute getrennt und liest Zustand, Kartenbild, Räume und Position nur über die Rollen aus `HA_VACUUM`. Schreiben dürfen dieselben Personen wie bei den Lampen. Vor jedem Start wird der Zustand geprüft; Pause, Halt und Rückfahrt gehen immer durch.
+
+Home Assistant liefert den Weg nicht als Koordinaten, er ist nur im Kartenbild enthalten. `lib/robot-map.ts` erkennt darin über die festen Farben des Zeichners Boden, Wände, Station, Roboter und Weg und legt das Bild auf die Raumrechtecke des Modells: Ausgangspunkt ist die Station, geprüft werden vier Drehungen, danach wird an den Wänden fein ausgerichtet. Passen weniger als 80 Prozent, gibt es weder Weg noch Bereiche. Für einen Bereich werden Karte und Position bei stehendem Roboter frisch gelesen; aus beidem folgt die Umrechnung in das Millimeternetz des Roboters. Zwischen zwei Karten fährt die Figur in `apartment-engine.ts` entlang der gezeichneten Spur (`robotWay`) zur neuen Position, mit höchstens rund 30 Bildern je Sekunde. Steht der Roboter, wird wie sonst nur bei Änderungen gezeichnet. Ändert Home Assistant die Farben, muss `robot-map.ts` angepasst werden.
+
+Aufträge, die warten, stehen in der einzeiligen D1-Tabelle `robot_queue` mit Revisionszähler. `lib/robot-queue.ts` läuft im Minutentakt des Workers und fragt Home Assistant nur, wenn etwas wartet. Gesendet wird erst, wenn `running` aus ist und der Roboter bereitsteht. Ein Auftrag wird vor dem Senden aus der Liste genommen, damit er nie doppelt startet; läuft er nach sechs Minuten nicht, hält die Liste an. Wird die Reinigung in der Roborock-App oder am Gerät beendet, ist das nicht von einem normalen Ende zu unterscheiden, der nächste Auftrag startet dann.
+
 ## Identität, Import und Push
 
 Cloudflare Access schützt den Worker. `lib/household-auth.ts` prüft zusätzlich das signierte Access-Token und den zugelassenen Nutzer für geschützte APIs. Die Benutzerzuordnung liegt in `lib/household-identity.ts`. Access-Einstellungen und erlaubte Konten nicht aus dem Code ableiten oder verändern, ohne die bestehende Konfiguration zu prüfen.

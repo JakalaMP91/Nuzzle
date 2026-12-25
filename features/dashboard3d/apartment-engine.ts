@@ -3,8 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { roomAt, type SceneInfo } from '@/lib/dashboard-scene';
-import { angleDelta, overviewView, roomView, viewFov, wallShown, type Area, type Box, type View } from '@/lib/dashboard-view';
+import { angleDelta, fitView, overviewView, roomView, topDownPhi, viewFov, wallShown, type Area, type Box, type View } from '@/lib/dashboard-view';
 import { createLightComposer } from './light-composer';
+import { metersPerPixel, toPixel, type MapFit, type Rect } from '@/lib/robot-map';
 import { disposeModel } from './dispose-model';
 
 export type Insets = Pick<Area, 'top' | 'right' | 'bottom' | 'left'>;
@@ -69,11 +70,98 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
     return { body, glow, level: 0, goal: 0 };
   });
 
+  // The robot moves on its own; its path lies on the floor and shines faintly through furniture.
+  // Flat paint with shading baked into the vertices, because the apartment has no light sources of its own.
+  const robotBody = new THREE.Group(), robotLight = new THREE.MeshBasicMaterial({ color: 0x4fc4b5 }), robotPaint = [0xf4f4f1, 0x34373c, 0x101215].map(color => ({ color, material: new THREE.MeshBasicMaterial({ color, vertexColors: true }) }));
+  const part = (geometry: THREE.BufferGeometry, paint: number, x: number, y: number, z: number, parent: THREE.Object3D = robotBody) => {
+    const normal = geometry.getAttribute('normal'), shade = new Float32Array(normal.count * 3);
+    for (let i = 0; i < normal.count; i++) shade.fill(.55 + .45 * Math.max(0, normal.getX(i) * .3 + normal.getY(i) * .85 + normal.getZ(i) * .42), i * 3, i * 3 + 3);
+    geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+    const mesh = new THREE.Mesh(geometry, robotPaint[paint].material); mesh.position.set(x, y, z); parent.add(mesh); return mesh;
+  };
+  // Seen from the side: rounded shell, bumper, laser turret, camera in front (+x) and the turning side brush.
+  part(new THREE.LatheGeometry([[0, .012], [.15, .012], [.172, .024], [.175, .05], [.17, .072], [.155, .083], [.12, .088], [0, .09]].map(([x, y]) => new THREE.Vector2(x, y)), 56), 0, 0, 0, 0);
+  part(new THREE.CylinderGeometry(.1775, .1775, .034, 40, 1, true, Math.PI * .08, Math.PI * .84), 1, 0, .044, 0);
+  part(new THREE.CylinderGeometry(.045, .05, .024, 32), 1, -.035, .1, 0); part(new THREE.CylinderGeometry(.036, .036, .005, 32), 0, -.035, .114, 0);
+  part(new THREE.BoxGeometry(.008, .016, .06), 2, .175, .05, 0); part(new THREE.CylinderGeometry(.011, .011, .004, 20), 1, .085, .09, 0);
+  const robotBrush = new THREE.Group(); robotBrush.position.set(.13, .008, .11); robotBody.add(robotBrush);
+  for (let i = 0; i < 3; i++) { const arm = part(new THREE.BoxGeometry(.075, .004, .008), 2, 0, 0, 0, robotBrush); arm.rotation.y = i * Math.PI * 2 / 3; arm.translateX(.037); }
+  const robotShade = new THREE.Mesh(new THREE.CircleGeometry(.2, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: .28, depthWrite: false })); robotShade.position.y = .012; robotShade.renderOrder = 12; robotBody.add(robotShade);
+  const robotRing = new THREE.Mesh(new THREE.RingGeometry(.205, .235, 48).rotateX(-Math.PI / 2), robotLight); robotRing.position.y = .018; robotBody.add(robotRing); robotBody.visible = false; scene.add(robotBody);
+  // Positions arrive only about twice a minute, so the robot drives to each one over the time that lay between them.
+  type Place = { x: number; z: number };
+  const robotGoal = new THREE.Vector3(); let robotPlaced = false, robotAsked = 0, robotTimer = 0;
+  let drive: { way: Place[]; along: number[]; start: number; duration: number } | null = null;
+  let wake: { group: THREE.Group; geometry: THREE.BufferGeometry } | null = null;
+  function clearWake() { if (!wake) return; scene.remove(wake.group); wake.geometry.dispose(); wake.group.children.forEach(mesh => ((mesh as THREE.Mesh).material as THREE.Material).dispose()); wake = null; }
+  // The newest stretch of the path is not shown at once, it grows behind the robot.
+  function layWake(way: Place[]) {
+    clearWake(); if (way.length < 3) return;
+    const points: number[] = [], faces: number[] = [];
+    way.forEach((at, i) => {
+      const a = way[Math.max(0, i - 1)], b = way[Math.min(way.length - 1, i + 1)], length = Math.hypot(b.x - a.x, b.z - a.z) || 1, x = -(b.z - a.z) / length * .02, z = (b.x - a.x) / length * .02;
+      points.push(at.x + x, .0145, at.z + z, at.x - x, .0145, at.z - z); if (i) faces.push(i * 2 - 2, i * 2, i * 2 - 1, i * 2 - 1, i * 2, i * 2 + 1);
+    });
+    const geometry = new THREE.BufferGeometry(), group = new THREE.Group(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3)); geometry.setIndex(faces); geometry.setDrawRange(0, 0);
+    for (const seen of [true, false]) { const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: seen ? .95 : .3, depthTest: seen, depthWrite: false, toneMapped: false })); mesh.renderOrder = seen ? 11 : 10; mesh.frustumCulled = false; group.add(mesh); }
+    group.visible = !!trail; scene.add(group); wake = { group, geometry };
+  }
+  function moveRobot(now: number) {
+    if (!drive) return false;
+    const {way, along, start, duration} = drive, done = Math.min(1, Math.max(0, (now - start) / duration)), at = done * along[along.length - 1];
+    let i = 1; while (i < along.length - 1 && along[i] < at) i++;
+    const span = along[i] - along[i - 1], t = span ? (at - along[i - 1]) / span : 1, a = way[i - 1], b = way[i], ahead = way[Math.min(way.length - 1, i + 2)];
+    robotBody.position.set(a.x + (b.x - a.x) * t, 0, a.z + (b.z - a.z) * t);
+    const dx = ahead.x - robotBody.position.x, dz = ahead.z - robotBody.position.z;
+    if (Math.hypot(dx, dz) > .02) robotBody.rotation.y += angleDelta(robotBody.rotation.y, Math.atan2(-dz, dx)) * .2;
+    robotBrush.rotation.y = now / 160; wake?.geometry.setDrawRange(0, (i - 1) * 6);
+    if (done === 1) { robotBody.position.copy(robotGoal); wake?.geometry.setDrawRange(0, Infinity); drive = null; }
+    return true;
+  }
+  let trail: { group: THREE.Group; texture: THREE.Texture } | null = null;
+  function clearTrail() { if (!trail) return; scene.remove(trail.group); trail.texture.dispose(); trail.group.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); (object.material as THREE.Material).dispose(); } }); trail = null; }
+
+  // Rectangle drawn on the floor for the robot.
+  const zoneGroup = new THREE.Group(), zoneFill = new THREE.MeshBasicMaterial({ color: 0x4fc4b5, transparent: true, opacity: .3, depthTest: false, toneMapped: false }), zoneEdge = new THREE.MeshBasicMaterial({ color: 0x4fc4b5, transparent: true, depthTest: false, toneMapped: false });
+  const flat = (material: THREE.Material, order: number) => { const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material); mesh.renderOrder = order; zoneGroup.add(mesh); return mesh; };
+  const zoneArea = flat(zoneFill, 20), zoneLines = [0, 1, 2, 3].map(() => flat(zoneEdge, 21)), zoneCorners = [0, 1, 2, 3].map(() => { const mesh = new THREE.Mesh(new THREE.CircleGeometry(.075, 24).rotateX(-Math.PI / 2), zoneEdge); mesh.renderOrder = 22; zoneGroup.add(mesh); return mesh; });
+  zoneGroup.position.y = .02; zoneGroup.visible = false; scene.add(zoneGroup);
+  let drawing: ((rect: Rect) => void) | null = null, zone: Rect | null = null, pull: { id: number; x: number; z: number } | null = null;
+  function showZone(rect: Rect | null) {
+    zone = rect; zoneGroup.visible = !!rect; if (!rect) return;
+    const [x0, z0, x1, z1] = rect, width = Math.max(.001, x1 - x0), depth = Math.max(.001, z1 - z0), x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+    zoneArea.position.set(x, 0, z); zoneArea.scale.set(width, 1, depth);
+    zoneLines.forEach((line, i) => { if (i < 2) { line.position.set(x, 0, i ? z1 : z0); line.scale.set(width, 1, .025); } else { line.position.set(i === 2 ? x0 : x1, 0, z); line.scale.set(.025, 1, depth); } });
+    zoneCorners.forEach((corner, i) => corner.position.set(i % 2 ? x1 : x0, 0, i < 2 ? z0 : z1));
+  }
+  const floorPoint = (event: PointerEvent) => {
+    const rect = canvas.getBoundingClientRect(), ray = new THREE.Raycaster(), {width, height} = area();
+    ray.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / width * 2 - 1, 1 - (event.clientY - rect.top) / height * 2), camera);
+    const point = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    return point && { x: THREE.MathUtils.clamp(point.x, home.min[0], home.max[0]), z: THREE.MathUtils.clamp(point.z, home.min[2], home.max[2]) };
+  };
+  const drawDown = (event: PointerEvent) => {
+    if (!drawing || pull || !event.isPrimary || event.button !== 0) return;
+    const at = floorPoint(event); if (!at) return;
+    canvas.setPointerCapture(event.pointerId);
+    // Near a corner the opposite one stays, anywhere else a new rectangle begins.
+    const reach = 26 * 2 * Math.tan(viewFov * Math.PI / 360) * camera.position.distanceTo(controls.target) / area().height;
+    const corner = zone && [[0, 1, 2, 3], [2, 1, 0, 3], [0, 3, 2, 1], [2, 3, 0, 1]].find(([x, z]) => Math.hypot(zone![x] - at.x, zone![z] - at.z) < reach);
+    pull = corner ? { id: event.pointerId, x: zone![corner[2]], z: zone![corner[3]] } : { id: event.pointerId, ...at };
+  };
+  const drawMove = (event: PointerEvent) => {
+    if (!drawing || !pull || pull.id !== event.pointerId) return;
+    const at = floorPoint(event); if (!at) return;
+    const next: Rect = [Math.min(at.x, pull.x), Math.min(at.z, pull.z), Math.max(at.x, pull.x), Math.max(at.z, pull.z)];
+    showZone(next); drawing(next); dirty = true; invalidate();
+  };
+  const drawEnd = (event: PointerEvent) => { if (pull?.id === event.pointerId) pull = null; };
+
   let mood = 1, moodGoal = 1, inset = {...insets}, focus: string | null = null, moved = false, frame = 0, dirty = true, lightsDirty = true, disposed = false;
   let last = 0;
   let flight: { from: View; to: View; start: number; duration: number; insetFrom: Insets; insetTo: Insets } | null = null;
   const area = (value: Insets = insets): Area => ({ width: Math.max(1, container.clientWidth), height: Math.max(1, container.clientHeight), ...value });
-  const preset = () => { const target = info.rooms.find(item => item.id === focus); return target ? roomView(target, area(), currentView().theta) : overviewView(home, area()); };
+  const preset = () => { if (drawing && !focus) return [0, 1, 2, 3].map(quarter => fitView(home, quarter * Math.PI / 2, topDownPhi, area())).sort((a, b) => a.radius - b.radius)[0]; const target = info.rooms.find(item => item.id === focus); return target ? roomView(target, area(), currentView().theta) : overviewView(home, area()); };
   const spherical = new THREE.Spherical();
   function currentView(): View {
     spherical.setFromVector3(camera.position.clone().sub(controls.target));
@@ -123,13 +211,15 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
       wall.opacity = approach(wall.opacity, goal); wall.node.visible = wall.opacity > 0; dirty = active = true;
       for (const material of wall.materials) { const transparent = wall.opacity < 1; if (material.transparent !== transparent) { material.transparent = transparent; material.needsUpdate = true; } material.opacity = wall.opacity; }
     }
+    const driving = moveRobot(now); if (driving) dirty = true;
     if (lightsDirty) { applyLights(); lightsDirty = false; dirty = true; }
     if (dirty) {
       dirty = false; camera.updateMatrixWorld(); renderer.render(scene, camera);
       const {width, height} = area(), point = new THREE.Vector3();
       onFrame({ project: position => { point.set(position[0], position[1], position[2]).project(camera); return { x: (point.x + 1) * width / 2, y: (1 - point.y) * height / 2, front: point.z < 1 }; }, pixelsPerMeter: height / (2 * Math.tan(viewFov * Math.PI / 360) * camera.position.distanceTo(controls.target)) });
     }
-    if (active) invalidate();
+    // A driving robot alone does not need every frame; about 30 a second keep it smooth and spare the battery.
+    if (active) invalidate(); else if (driving && !robotTimer) robotTimer = window.setTimeout(() => { robotTimer = 0; invalidate(); }, 25);
   }
   function applyLights() {
     const dayColor = new THREE.Color(.075, .095, .15).lerp(new THREE.Color(.64, .63, .61), mood);
@@ -143,6 +233,7 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
     }
     if (glass instanceof THREE.Mesh) (glass.material as THREE.MeshStandardMaterial).opacity = .1 + .1 * mood;
     shadow.material.opacity = .5 - .2 * mood;
+    robotPaint.forEach(({ color, material }) => material.color.setHex(color).multiplyScalar(.3 + .65 * mood));
   }
 
   let size = '';
@@ -157,7 +248,7 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
   controls.addEventListener('change', invalidate);
   let press: { id: number; x: number; y: number } | null = null;
   const canvas = renderer.domElement;
-  const down = (event: PointerEvent) => { press = event.isPrimary && event.button === 0 ? {id: event.pointerId, x: event.clientX, y: event.clientY} : null; invalidate(); };
+  const down = (event: PointerEvent) => { press = !drawing && event.isPrimary && event.button === 0 ? {id: event.pointerId, x: event.clientX, y: event.clientY} : null; invalidate(); };
   const move = (event: PointerEvent) => { if (press && (event.pointerId !== press.id || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8)) press = null; };
   const cancel = () => { press = null; };
   const up = (event: PointerEvent) => {
@@ -172,6 +263,7 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
   const visibility = () => { if (!document.hidden) invalidate(); };
   const lost = (event: Event) => { event.preventDefault(); onLost(); };
   canvas.addEventListener('pointerdown', down); canvas.addEventListener('pointermove', move); canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', cancel);
+  canvas.addEventListener('pointerdown', drawDown); canvas.addEventListener('pointermove', drawMove); canvas.addEventListener('pointerup', drawEnd); canvas.addEventListener('pointercancel', drawEnd);
   canvas.addEventListener('webglcontextlost', lost); document.addEventListener('visibilitychange', visibility);
 
   return {
@@ -182,9 +274,39 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
     orbit(theta: number, phi: number) { const view = flight?.to ?? currentView(); fly({...view, theta: view.theta + theta, phi: THREE.MathUtils.clamp(view.phi + phi, .001, controls.maxPolarAngle)}, 180); moved = true; onMoved(true); },
     zoom(factor: number) { const view = flight?.to ?? currentView(); fly({...view, radius: THREE.MathUtils.clamp(view.radius * factor, controls.minDistance, controls.maxDistance)}, 180); moved = true; onMoved(true); },
     refresh() { dirty = true; invalidate(); },
+    /** way leads from the present place of the robot to the new one */
+    setRobot(at: Place | null, active: boolean, way?: (from: Place) => Place[]) {
+      const now = performance.now(); robotBody.visible = !!at; robotRing.visible = active;
+      if (!at) { drive = null; robotPlaced = false; clearWake(); }
+      else if (!robotPlaced || reducedMotion) { drive = null; clearWake(); robotGoal.set(at.x, 0, at.z); robotBody.position.copy(robotGoal); robotPlaced = true; robotAsked = now; }
+      else if (Math.hypot(at.x - robotGoal.x, at.z - robotGoal.z) > .02) {
+        const from = { x: robotBody.position.x, z: robotBody.position.z }, route = way?.(from) ?? [from, at], along = [0];
+        for (let i = 1; i < route.length; i++) along.push(along[i - 1] + Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z));
+        const gap = now - robotAsked, length = along[along.length - 1];
+        robotGoal.set(at.x, 0, at.z); robotAsked = now; layWake(route);
+        drive = { way: route, along, start: now, duration: gap > 8000 && gap < 45000 ? gap * 1.05 : Math.min(30000, Math.max(1500, length / .35 * 1000)) };
+      }
+      dirty = true; invalidate();
+    },
+    setTrail(map: { canvas: HTMLCanvasElement; fit: MapFit; whole: boolean } | null) {
+      clearTrail();
+      if (wake) wake.group.visible = !!map;
+      if (map) {
+        const pen = !map.whole && drive && wake && map.canvas.getContext('2d');
+        if (pen) { pen.globalCompositeOperation = 'destination-out'; pen.lineWidth = 22; pen.lineCap = pen.lineJoin = 'round'; pen.beginPath(); for (const place of drive!.way) { const at = toPixel(map.fit, place.x, place.z); pen.lineTo(at.x, at.y); } pen.stroke(); }
+        const texture = new THREE.CanvasTexture(map.canvas), width = map.canvas.width * metersPerPixel, depth = map.canvas.height * metersPerPixel, group = new THREE.Group();
+        texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = anisotropy;
+        // Pixel (0, 0) lies at the origin of the group; the page axes x and y become x and z.
+        for (const seen of [true, false]) { const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2).translate(width / 2, 0, depth / 2), new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: seen ? .95 : .3, depthTest: seen, depthWrite: false, toneMapped: false })); mesh.renderOrder = seen ? 11 : 10; group.add(mesh); }
+        group.position.set(map.fit.x, .014, map.fit.z); group.rotation.y = -map.fit.angle; scene.add(group); trail = { group, texture };
+      }
+      dirty = true; invalidate();
+    },
+    draw(onZone: ((rect: Rect) => void) | null) { drawing = onZone; pull = null; press = null; controls.enabled = !onZone; showZone(null); dirty = true; invalidate(); },
     dispose() {
-      disposed = true; cancelAnimationFrame(frame); observer.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility);
+      disposed = true; cancelAnimationFrame(frame); clearTimeout(robotTimer); clearWake(); observer.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility);
       canvas.removeEventListener('pointerdown', down); canvas.removeEventListener('pointermove', move); canvas.removeEventListener('pointerup', up); canvas.removeEventListener('pointercancel', cancel); canvas.removeEventListener('webglcontextlost', lost);
+      canvas.removeEventListener('pointerdown', drawDown); canvas.removeEventListener('pointermove', drawMove); canvas.removeEventListener('pointerup', drawEnd); canvas.removeEventListener('pointercancel', drawEnd); clearTrail();
       composer.dispose(); environment.dispose(); haloTexture.dispose(); for (const {glow} of sources) glow.material.dispose(); disposeModel(scene); renderer.dispose(); renderer.forceContextLoss(); canvas.remove();
     },
   };
