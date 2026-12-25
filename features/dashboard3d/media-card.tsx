@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { ArrowLeft, ChevronRight, ListMusic, Pause, Play, Shuffle, SkipBack, SkipForward, Speaker, Volume2, X } from 'lucide-react';
+import { ArrowLeft, Cast, ChevronRight, ListMusic, Pause, Play, Shuffle, SkipBack, SkipForward, Speaker, Volume2, X } from 'lucide-react';
 import { browseMedia, type DashboardState, type MediaCommand } from '@/lib/dashboard-states';
 import type { MediaItem } from '@/lib/home-assistant-media';
 import type { DeviceStatus } from '@/lib/dashboard-devices';
@@ -23,6 +23,7 @@ function useMedia(player: DashboardState | undefined, run: RunMedia) {
   return { busy, failed, can, send };
 }
 
+export type Elsewhere = { entity: string; name: string };
 type Media = ReturnType<typeof useMedia>;
 
 function CoverArt({ player, title }: { player: DashboardState | undefined; title: string | undefined }) {
@@ -56,7 +57,7 @@ export function NowPlaying({ name, status, player, run, onOpen }: Props & { onOp
   </div>;
 }
 
-export function MediaCard({ name, status, player, run, aim }: Props & { aim: object | null }) {
+export function MediaCard({ name, status, player, run, aim, elsewhere }: Props & { aim: object | null; elsewhere: Elsewhere[] }) {
   const card = useRef<HTMLLIElement>(null);
   useEffect(() => { if (aim) card.current?.scrollIntoView({ block: 'nearest' }); }, [aim]);
   const media = useMedia(player, run), { busy, failed, can, send } = media;
@@ -68,10 +69,11 @@ export function MediaCard({ name, status, player, run, aim }: Props & { aim: obj
       <CoverArt player={player} title={title} />
       <div><strong>{title ?? name}</strong><small>{failed ? 'Hat nicht geantwortet. Bitte erneut versuchen.' : title ? [artist, name].filter(Boolean).join(' · ') : status.label}</small></div>
       {can('shuffle') && shuffled !== undefined && usable && <button type="button" className={`home3d-icon home3d-shuffle${shuffled ? ' is-active' : ''}`} disabled={busy} aria-pressed={shuffled} aria-label={`${name} Zufallswiedergabe`} title="Zufallswiedergabe" onClick={() => void send({ action: 'shuffle', shuffle: !shuffled })}><Shuffle aria-hidden="true" /></button>}
+      {!playing && status.known && can('library') && elsewhere.map(source => <button key={source.entity} type="button" className={`home3d-icon${busy ? ' is-busy' : ''}`} disabled={busy} aria-label={`Musik von ${source.name} auf ${name} weiterspielen`} title={`Musik von ${source.name} hierher holen`} onClick={() => void send({ action: 'take', from: source.entity })}><Cast aria-hidden="true" /></button>)}
       {can('browse') && <button type="button" className="home3d-icon" aria-label={`Musik wählen für ${name}`} title="Musik wählen" onClick={() => setPicking(true)}><ListMusic aria-hidden="true" /></button>}
     </div>
     {usable && <div className="home3d-controls"><Transport name={name} playing={playing} media={media} /><Volume name={name} level={player?.media?.volume} media={media} /></div>}
-    {picking && player && (can('library') ? <MusicBrowser name={name} entity={player.entity_id} onClose={() => setPicking(false)} onStart={(item, { shuffle, owner }) => send({ action: 'start', type: item.type, id: item.id, shuffle, ...(owner ? { owner } : {}) })} />
+    {picking && player && (can('library') ? <MusicBrowser name={name} entity={player.entity_id} onClose={() => setPicking(false)} onStart={(item, options) => send({ action: 'start', type: item.type, id: item.id, ...options })} />
       : <MediaPicker name={name} entity={player.entity_id} onClose={() => setPicking(false)} onStart={item => send({ action: 'start', type: item.type, id: item.id })} />)}
   </li>;
 }

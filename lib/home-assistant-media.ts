@@ -11,7 +11,8 @@ const fail = (status: number, error: string) => Response.json({ error }, { statu
 const player = /^media_player\.[a-z0-9_]+$/;
 // Bits of Home Assistant's MediaPlayerEntityFeature.
 const features: [string, number][] = [['pause', 1], ['volume', 4], ['previous', 16], ['next', 32], ['play', 16384], ['shuffle', 32768]];
-const services: Record<string, string> = { play: 'media_play', pause: 'media_pause', next: 'media_next_track', previous: 'media_previous_track', volume: 'volume_set', shuffle: 'shuffle_set', start: 'play_media' };
+const services: Record<string, string> = { play: 'media_play', pause: 'media_pause', next: 'media_next_track', previous: 'media_previous_track', volume: 'volume_set', shuffle: 'shuffle_set', start: 'play_media', take: 'transfer_queue' };
+const address = /^\s*(https?|ftp|rtsp|rtmp|file|data):/i;
 // Music Assistant lists its library in English and alphabetically; playlists are what people look for here.
 const library: Record<string, string> = { playlists: 'Playlists', albums: 'Alben', artists: 'Interpreten', tracks: 'Titel', radio: 'Radiosender', podcasts: 'Podcasts', audiobooks: 'Hörbücher' };
 const libraryOrder = Object.keys(library);
@@ -31,6 +32,8 @@ export function mediaInfo(attributes: Record<string, unknown>): MediaInfo {
   if ((flags & 131072) && (flags & 512)) can.push('browse');
   // Only players of Music Assistant carry this attribute; they get the library with search.
   if (can.includes('browse') && 'mass_player_type' in attributes) can.push('library');
+  // Something from its own library is lined up, so another speaker can take it over.
+  if (can.includes('library') && short(attributes.active_queue)) can.push('queue');
   const title = short(attributes.media_title), artist = short(attributes.media_artist) ?? short(attributes.media_album_artist), source = short(attributes.app_name, 60) ?? short(attributes.source, 60);
   return { ...(title ? { title } : {}), ...(artist ? { artist } : {}), ...(source ? { source } : {}), ...(typeof level === 'number' && level >= 0 && level <= 1 ? { volume: Math.round(level * 100) } : {}), ...(typeof attributes.shuffle === 'boolean' ? { shuffle: attributes.shuffle } : {}), ...(picture ? { cover: print.toString(36) } : {}), can };
 }
@@ -40,15 +43,18 @@ export async function handleMediaControl(request: Request, config: MediaConfig, 
   if (guard instanceof Response) return guard;
   const data = await readControlBody(request, 6000);
   if (!data) return fail(400, 'Ungültige Anfrage.');
-  const { entity_id: entity, action, volume, type, id, shuffle, owner, kind, query } = data, item = 'type' in data || 'id' in data;
+  const { entity_id: entity, action, volume, type, id, shuffle, owner, kind, query, radio, within, from } = data, item = 'type' in data || 'id' in data;
   const text = (value: unknown) => typeof value === 'string' && value.length <= 2000;
-  if (Object.keys(data).some(key => !['entity_id', 'action', 'volume', 'type', 'id', 'shuffle', 'owner', 'kind', 'query'].includes(key)) || typeof entity !== 'string' || !mediaPermissions(config, guard.user).includes(entity) || typeof action !== 'string' || !(['browse', 'library', 'search'].includes(action) || Object.hasOwn(services, action)) ||
+  if (Object.keys(data).some(key => !['entity_id', 'action', 'volume', 'type', 'id', 'shuffle', 'owner', 'kind', 'query', 'radio', 'within', 'from'].includes(key)) || typeof entity !== 'string' || !mediaPermissions(config, guard.user).includes(entity) || typeof action !== 'string' || !(['browse', 'library', 'search'].includes(action) || Object.hasOwn(services, action)) ||
     ('kind' in data) !== (action === 'library') || ('query' in data) !== (action === 'search') || (action === 'shuffle' && !('shuffle' in data)) || ('shuffle' in data && (typeof shuffle !== 'boolean' || (action !== 'shuffle' && action !== 'start'))) ||
     ('owner' in data && (action !== 'start' || typeof owner !== 'string' || !Object.hasOwn(musicPeople(config), owner))) ||
+    ('radio' in data && (action !== 'start' || radio !== true)) || ('within' in data && (action !== 'start' || !text(within) || !/^[a-z0-9_-]+:\/\/(playlist|album)\//i.test(within as string) || address.test(within as string))) ||
+    // Only speakers this person may control can hand over their music.
+    ('from' in data) !== (action === 'take') || (action === 'take' && (typeof from !== 'string' || from === entity || !mediaPermissions(config, guard.user).includes(from))) ||
     ('volume' in data) !== (action === 'volume') || ('volume' in data && (!Number.isInteger(volume) || (volume as number) < 0 || (volume as number) > 100)) ||
     (item && action !== 'browse' && action !== 'start') || (action === 'start' && !item) ||
     // Speakers only play what Home Assistant offers, never a free web address.
-    (item && (!text(type) || !type || !text(id) || (action === 'start' && !id) || /^\s*(https?|ftp|rtsp|rtmp|file|data):/i.test(id as string)))) return fail(400, 'Ungültige Anfrage.');
+    (item && (!text(type) || !type || !text(id) || (action === 'start' && !id) || address.test(id as string)))) return fail(400, 'Ungültige Anfrage.');
 
   const call = (path: string, method: string, body?: unknown, patience = 10000) => config.HA_VPC!.fetch(new URL(path, guard.origin).toString(), { method, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(patience), headers: { Authorization: `Bearer ${config.HA_TOKEN}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   const content = item ? { media_content_type: type, media_content_id: id } : {};
@@ -69,11 +75,17 @@ export async function handleMediaControl(request: Request, config: MediaConfig, 
       return Response.json({ items }, { headers });
     }
     let response: Response;
-    if (action === 'start' && ('shuffle' in data || 'owner' in data)) {
-      const play = (extra: object) => call('/api/services/music_assistant/play_media', 'POST', { entity_id: entity, media_id: id, enqueue: 'replace', ...(typeof owner === 'string' ? { username: musicPeople(config)[owner] } : {}), ...extra }, musicPatience);
-      response = await play('shuffle' in data ? { shuffle } : {});
+    if (action === 'take') response = await call('/api/services/music_assistant/transfer_queue', 'POST', { entity_id: entity, source_player: from, auto_play: true }, musicPatience);
+    else if (action === 'start' && ['shuffle', 'owner', 'radio', 'within'].some(key => key in data)) {
+      const play = (extra: object, media = id) => call('/api/services/music_assistant/play_media', 'POST', { entity_id: entity, media_id: media, enqueue: 'replace', ...(typeof owner === 'string' ? { username: musicPeople(config)[owner] } : {}), ...extra }, musicPatience);
+      // A title from a list goes on with the rest of that list; if it is not found there, it plays alone.
+      const listed = 'within' in data ? await play({ start_item: id, ...('shuffle' in data ? { shuffle } : {}) }, within) : null;
+      response = listed?.ok ? listed : await play('shuffle' in data ? { shuffle } : {});
       // Before 2026.12 the order cannot be part of the start; Home Assistant then rejects it without playing.
       if (response.status === 400 && 'shuffle' in data) { await call('/api/services/media_player/shuffle_set', 'POST', { entity_id: entity, shuffle }); response = await play({}); }
+      // The wanted title already plays; similar ones line up behind it. Home Assistant finishes this even after our answer,
+      // and without it the title still plays.
+      if (response.ok && radio && !listed?.ok) void play({ enqueue: 'add', radio_mode: true }).catch(() => undefined);
     } else response = await call(`/api/services/media_player/${services[action]}`, 'POST', { entity_id: entity, ...content, ...(action === 'volume' ? { volume_level: (volume as number) / 100 } : {}), ...(action === 'shuffle' ? { shuffle } : {}) }, action === 'start' ? musicPatience : 10000);
     if (!response.ok) throw new Error();
     // The answer always carries the state Home Assistant reports, even if it has not caught up yet.
@@ -84,7 +96,7 @@ export async function handleMediaControl(request: Request, config: MediaConfig, 
       const body = await read.json() as { entity_id?: unknown; state?: unknown; attributes?: Record<string, unknown> };
       if (body?.entity_id !== entity || typeof body.state !== 'string') throw new Error();
       const media = mediaInfo(body.attributes ?? {});
-      const reached = action === 'play' || action === 'start' ? body.state === 'playing' : action === 'pause' ? body.state !== 'playing' && body.state !== 'buffering' : action === 'volume' ? media.volume === volume : action === 'shuffle' ? media.shuffle === shuffle : true;
+      const reached = action === 'play' || action === 'start' || action === 'take' ? body.state === 'playing' : action === 'pause' ? body.state !== 'playing' && body.state !== 'buffering' : action === 'volume' ? media.volume === volume : action === 'shuffle' ? media.shuffle === shuffle : true;
       if (reached || delay === 1200) return Response.json({ entity_id: entity, state: body.state.slice(0, 255), media }, { headers });
     }
     throw new Error();

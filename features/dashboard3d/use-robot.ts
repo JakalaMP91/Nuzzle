@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SceneInfo } from '@/lib/dashboard-scene';
 import type { VacuumPlace, VacuumState } from '@/lib/home-assistant-vacuum';
-import { anchorRobot, fitRobotMap, paintRobotMap, placeRobot, readRobotMap, toModel, zoneForRobot, type MapFit, type Pixels, type Point, type Rect, type RobotAnchor } from '@/lib/robot-map';
+import { anchorRobot, fitRobotMap, metersPerPixel, paintRobotMap, placeRobot, readRobotMap, toModel, zoneForRobot, type MapFit, type Pixels, type Point, type Rect, type RobotAnchor } from '@/lib/robot-map';
 import { robotBusy, type RobotCommand, type RobotMode } from '@/lib/robot-status';
 
 const address = '/api/home-assistant/vacuum';
 const unclear = 'Nicht bestätigt; möglicherweise ausgeführt. Bitte am Roboter prüfen.';
-export type RobotPicture = { image: Pixels; fit: MapFit; robot: Point | null; at: { x: number; z: number } | null };
+export type RobotPicture = { image: Pixels; fit: MapFit; robot: Point | null; at: { x: number; z: number } | null; home: Point | null };
 export type RobotControl = {
   state: VacuumState | null; place: VacuumPlace | null; picture: RobotPicture | null; mapProblem: string | null; live: { x: number; z: number } | null; busy: string | null; error: string;
   mode: RobotMode; setMode: (mode: RobotMode) => void; twice: boolean; setTwice: (twice: boolean) => void;
@@ -33,18 +33,20 @@ async function loadPicture(info: SceneInfo, dock: readonly number[], docked: boo
   context.drawImage(bitmap, 0, 0); bitmap.close();
   const image = context.getImageData(0, 0, canvas.width, canvas.height), map = readRobotMap(image), fit = map && fitRobotMap(map, info.rooms, dock, docked);
   if (!map || !fit) return 'Die Karte des Roboters passt nicht zum 3D-Modell.';
-  return { image, fit, robot: map.robot, at: map.robot && toModel(fit, map.robot) };
+  // At its station the drawn robot may be missing; then the station itself marks the place. Drawn far apart, the picture is from before the return.
+  const apart = map.robot && map.dock ? Math.hypot(map.robot.x - map.dock.x, map.robot.y - map.dock.y) * metersPerPixel : 0;
+  return { image, fit, robot: map.robot, at: map.robot && toModel(fit, map.robot), home: docked && apart < .7 ? map.robot ?? map.dock : null };
 }
 
 export function useRobot(info: SceneInfo, dock: readonly number[] | null): RobotControl | null {
   const [state, setState] = useState<VacuumState | null>(null), [place, setPlace] = useState<VacuumPlace | null>(null);
   const [picture, setPicture] = useState<RobotPicture | null>(null), [mapProblem, setMapProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState(''), [chosen, setMode] = useState<RobotMode | null>(null), [twice, setTwice] = useState(false);
-  const [turn, setTurn] = useState(0), working = useRef(false), mounted = useRef(true);
+  const [turn, setTurn] = useState(0), working = useRef(false), soon = useRef(0), mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const enabled = dock !== null, active = robotBusy(state);
   const mode: RobotMode = chosen ?? (state?.mode?.options.includes('custom') ? 'custom' : 'both');
-  const [live, setLive] = useState<{ x: number; z: number } | null>(null), rooms = useMemo(() => JSON.stringify(info.rooms.map(room => room.rect)), [info]), anchor = useRef<RobotAnchor | null>(null), learned = useRef(false);
+  const [live, setLive] = useState<{ x: number; z: number } | null>(null), rooms = useMemo(() => JSON.stringify(info.rooms.map(room => room.rect)), [info]), anchor = useRef<RobotAnchor | null>(null), learned = useRef(false), [again, setAgain] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
@@ -52,7 +54,8 @@ export function useRobot(info: SceneInfo, dock: readonly number[] | null): Robot
     const update = async () => {
       clearTimeout(timer); if (document.hidden) return;
       try { const next = await ask<VacuumState>(); if (live) setState(next); } catch { if (live) setState(null); }
-      if (live) { clearTimeout(timer); timer = setTimeout(update, active ? 12000 : 30000); }
+      // A command takes a moment to show up in Home Assistant, so it is looked for more often at first.
+      if (live) { clearTimeout(timer); timer = setTimeout(update, Date.now() < soon.current ? 2500 : active ? 8000 : 10000); }
     };
     document.addEventListener('visibilitychange', update); void update();
     return () => { live = false; clearTimeout(timer); document.removeEventListener('visibilitychange', update); };
@@ -70,12 +73,11 @@ export function useRobot(info: SceneInfo, dock: readonly number[] | null): Robot
 
   // Standing in its station the robot ties its own coordinates to the model, once per visit.
   useEffect(() => {
-    if (!docked || !dock || !picture?.robot || !picture.at || learned.current) return;
-    // The picture may still be from before the return; position and picture must show the same place.
-    if (Math.hypot(picture.at.x - dock[0], picture.at.z - dock[2]) > .5) return;
-    learned.current = true; const { fit, robot } = picture;
-    ask<Point>('position').then(position => { anchor.current = anchorRobot(fit, robot, position); keepAnchor(rooms, anchor.current); }).catch(() => { /* The map alone still shows the robot, only later. */ });
-  }, [docked, dock, picture, rooms]);
+    if (!docked || !picture?.home || learned.current) return;
+    let on = true, timer: ReturnType<typeof setTimeout> | undefined; const { fit, home } = picture;
+    ask<Point>('position').then(position => { if (!on) return; learned.current = true; anchor.current = anchorRobot(fit, home, position); keepAnchor(rooms, anchor.current); }).catch(() => { if (on) timer = setTimeout(() => setAgain(value => value + 1), 30000); });
+    return () => { on = false; clearTimeout(timer); };
+  }, [docked, picture, rooms, again]);
   // Home Assistant redraws the map only every 30 to 45 seconds; the position alone can be asked for at any time.
   const moving = state?.state === 'cleaning' || state?.state === 'returning';
   useEffect(() => {
@@ -83,16 +85,16 @@ export function useRobot(info: SceneInfo, dock: readonly number[] | null): Robot
     let on = true, failed = 0, timer: ReturnType<typeof setTimeout> | undefined;
     const follow = async () => {
       clearTimeout(timer); if (document.hidden || !on) return;
-      anchor.current ??= recallAnchor(rooms); if (!anchor.current) return;
+      anchor.current ??= recallAnchor(rooms); if (!anchor.current) { timer = setTimeout(follow, 4000); return; }
       try {
         const place = placeRobot(anchor.current, await ask<Point>('position')); failed = 0;
         const inside = info.rooms.some(({ rect: [x0, z0, x1, z1] }) => place.x > x0 - .6 && place.x < x1 + .6 && place.z > z0 - .6 && place.z < z1 + .6);
-        if (!inside) { anchor.current = null; localStorage.removeItem(anchorKey); if (on) setLive(null); return; }
+        if (!inside) { anchor.current = null; learned.current = false; localStorage.removeItem(anchorKey); if (on) { setLive(null); timer = setTimeout(follow, 4000); } return; }
         if (on) setLive(place);
       } catch { failed++; }
-      // Two failures in a row: leave the cloud alone and fall back to the map.
-      if (failed > 1 && on) setLive(null);
-      if (on) { clearTimeout(timer); timer = setTimeout(follow, failed ? failed > 1 ? 120000 : 20000 : 4000); }
+      // Three failures in a row: leave the cloud alone and fall back to the map.
+      if (failed > 2 && on) setLive(null);
+      if (on) { clearTimeout(timer); timer = setTimeout(follow, failed ? failed > 2 ? 60000 : 5000 : 3000); }
     };
     document.addEventListener('visibilitychange', follow); void follow();
     return () => { on = false; clearTimeout(timer); document.removeEventListener('visibilitychange', follow); setLive(null); };
@@ -113,7 +115,7 @@ export function useRobot(info: SceneInfo, dock: readonly number[] | null): Robot
     setBusy(label); setError('');
     const problem = await task();
     if (!urgent) working.current = false;
-    if (mounted.current) { setBusy(null); setError(problem ?? ''); setTurn(value => value + 1); }
+    if (mounted.current) { soon.current = Date.now() + 40000; setBusy(null); setError(problem ?? ''); setTurn(value => value + 1); }
     return !problem;
   }, []);
   const run = useCallback((command: RobotCommand) => perform(command.action, () => send(command)), [perform, send]);

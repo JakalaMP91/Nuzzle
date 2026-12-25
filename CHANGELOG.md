@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.40.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Der Saugroboter wird schneller verfolgt. An der Station lernt die App seine Lage jetzt auch dann, wenn er auf der Karte nicht oder versetzt eingezeichnet ist, und versucht es nach einem Fehler erneut. Die Position kommt alle drei Sekunden, die Figur gleitet kürzer nach.
+- Die 3D-Ansicht liest alle Gerätezustände etwa alle vier Sekunden, bisher waren es 15. Eine einzelne ausgefallene Abfrage blendet die Geräte nicht mehr aus.
+- Lautsprecher ohne laufende Musik zeigen ein kleines Symbol, wenn woanders Musik aus Music Assistant läuft. Antippen holt sie samt Warteschlange auf diesen Lautsprecher, der andere stoppt.
+- Nach einem einzelnen Titel spielt ähnliche Musik weiter. Ein Titel aus einer Playlist oder einem Album setzt diese Liste ab dort fort.
+
 ## 0.39.0
 
 Am 25.12.2026 veröffentlicht.

@@ -295,7 +295,7 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
         for (let i = 1; i < route.length; i++) along.push(along[i - 1] + Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z));
         const gap = now - robotAsked, length = along[along.length - 1];
         robotGoal.set(at.x, 0, at.z); robotAsked = now; if (!live) layWake(route);
-        drive = { way: route, along, start: now, duration: live ? Math.min(12000, Math.max(3000, gap * 1.1)) : gap > 8000 && gap < 45000 ? gap * 1.05 : Math.min(30000, Math.max(1500, length / .35 * 1000)) };
+        drive = { way: route, along, start: now, duration: live ? Math.min(6000, Math.max(2000, gap)) : gap > 8000 && gap < 45000 ? gap * 1.05 : Math.min(30000, Math.max(1500, length / .35 * 1000)) };
       }
       dirty = true; invalidate();
     },

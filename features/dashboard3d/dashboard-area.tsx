@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import './dashboard.css';
 const ModelViewer = lazy(() => import('./model-viewer'));
 const ApartmentStage = lazy(() => import('./apartment-stage'));
+const readEvery = 3500;
 const unconfirmed = 'Steuerung nicht bestätigt; möglicherweise ausgeführt. Bitte Zustände aktualisieren.';
 
 export function DashboardArea({ onSettings }: { onSettings: () => void }) {
@@ -32,6 +33,7 @@ export function DashboardArea({ onSettings }: { onSettings: () => void }) {
   const [anchorError, setAnchorError] = useState('');
   const generation = useRef(0);
   const activeRead = useRef<AbortController | null>(null);
+  const missed = useRef(0);
   const locked = useRef(false);
   const blocked = useRef(false);
   const [blockedVisible, setBlockedVisible] = useState(false);
@@ -78,14 +80,11 @@ export function DashboardArea({ onSettings }: { onSettings: () => void }) {
       const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
       const reviewing = reconciling.current;
       const read = reviewing ? reconcileCommand(async () => { const result = await readDashboardStates(fetch, requestSignal); if (requestSignal.aborted || id !== generation.current || document.hidden) throw new Error('Reconciliation superseded'); return result; }) : readDashboardStates(fetch, requestSignal).then(result => ({result,token:null,entity:null}));
-      read.then(snapshot => { if (active && !requestSignal.aborted && id === generation.current) { reconciling.current = false; if (reviewing) { setReview({token:snapshot.token,entity:snapshot.entity,states:snapshot.result}); setStatus(unconfirmed); } else { blocked.current = false; setBlockedVisible(false); setStates(snapshot.result); setStatus(''); } } }).catch(() => { if (active && !signal.aborted && id === generation.current) { reconciling.current = false; setReview(null); setStates(null); setStatus(blocked.current ? `${unconfirmed} Home Assistant ist nicht verfügbar.` : 'Home Assistant ist nicht verfügbar.'); } }).finally(() => { if (active && !signal.aborted && !blocked.current && id === generation.current) timer = setTimeout(update, 15000); });
+      read.then(snapshot => { if (active && !requestSignal.aborted && id === generation.current) { reconciling.current = false; if (reviewing) { setReview({token:snapshot.token,entity:snapshot.entity,states:snapshot.result}); setStatus(unconfirmed); } else { blocked.current = false; setBlockedVisible(false); missed.current = 0; setStates(previous => JSON.stringify(previous) === JSON.stringify(snapshot.result) ? previous : snapshot.result); setStatus(''); } } }).catch(() => { if (active && !signal.aborted && id === generation.current) { reconciling.current = false; setReview(null); /* One lost reading among many says nothing about the devices. */ if (!blocked.current && !missed.current++) return; setStates(null); setStatus(blocked.current ? `${unconfirmed} Home Assistant ist nicht verfügbar.` : 'Home Assistant ist nicht verfügbar.'); } }).finally(() => { if (active && !signal.aborted && !blocked.current && id === generation.current) timer = setTimeout(update, readEvery); });
     };
     document.addEventListener('visibilitychange', update); update();
     return () => { active = false; mounted.current = false; stop(); document.removeEventListener('visibilitychange', update); };
   }, [refresh]);
-  // A running coffee machine changes within seconds, everything else can wait for the regular reading.
-  const pouring = !!states?.some(item => /^sensor\.[a-z0-9_]+_status$/.test(item.entity_id) && ['Brewing', 'Pouring Water', 'Steaming'].includes(item.state));
-  useEffect(() => { if (!pouring) return; const timer = setInterval(() => { if (!locked.current && !blocked.current && !document.hidden) setRefresh(value => value + 1); }, 4000); return () => clearInterval(timer); }, [pouring]);
   const lights = (states ?? []).filter(item => item.controllable === true && lampEntity.test(item.entity_id));
   const visible = anchors.map(anchor => { const state = lights.find(item => item.entity_id === anchor.entity_id); return {...anchor, state:state?.state ?? 'unknown', brightness:state?.brightness, can_dim:state?.can_dim}; });
   const pendingLamps = useMemo(() => queue.length ? queue : pending ? [pending] : [], [queue, pending]);

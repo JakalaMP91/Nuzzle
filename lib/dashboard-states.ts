@@ -27,7 +27,7 @@ export async function sendCoffee(command: CoffeeCommand): Promise<string | null>
   return command.action === 'stop' ? 'Stopp nicht bestätigt. Bitte sofort an der Maschine stoppen.' : 'Nicht bestätigt; möglicherweise ausgeführt. Bitte an der Maschine prüfen.';
 }
 
-export type MediaCommand = { entity_id: string; action: 'play' | 'pause' | 'next' | 'previous' } | { entity_id: string; action: 'volume'; volume: number } | { entity_id: string; action: 'shuffle'; shuffle: boolean } | { entity_id: string; action: 'start'; type: string; id: string; shuffle?: boolean; owner?: string };
+export type MediaCommand = { entity_id: string; action: 'play' | 'pause' | 'next' | 'previous' } | { entity_id: string; action: 'volume'; volume: number } | { entity_id: string; action: 'shuffle'; shuffle: boolean } | { entity_id: string; action: 'start'; type: string; id: string; shuffle?: boolean; owner?: string; radio?: true; within?: string } | { entity_id: string; action: 'take'; from: string };
 async function mediaRequest(body: object): Promise<Record<string, unknown>> {
   const response = await fetch('/api/home-assistant/media', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(58000) });
   if (!response.ok) throw new Error('Speaker did not answer');

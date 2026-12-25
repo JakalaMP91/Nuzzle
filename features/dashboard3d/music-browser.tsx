@@ -5,7 +5,7 @@ import { browseMedia, readMusic } from '@/lib/dashboard-states';
 import type { MediaItem } from '@/lib/home-assistant-media';
 
 type Kind = 'playlist' | 'track' | 'album' | 'artist' | 'radio';
-export type StartMusic = (item: MediaItem, options: { shuffle: boolean; owner?: string }) => Promise<boolean>;
+export type StartMusic = (item: MediaItem, options: { shuffle: boolean; owner?: string; radio?: true; within?: string }) => Promise<boolean>;
 type Loaded = { key: string; items: MediaItem[] | null; people: string[]; me: string | null; missing: string[] };
 
 const kinds: { id: Kind; name: string; one: string; icon: LucideIcon }[] = [
@@ -46,7 +46,10 @@ export function MusicBrowser({ name, entity, onClose, onStart }: { name: string;
   const colour = (person: string) => [...(current?.people ?? [])].sort().indexOf(person) % 2;
   const start = async (item: MediaItem, shuffle = false) => {
     setStarting(true); setFailed(false);
-    if (await onStart(item, { shuffle, owner: item.owners?.[0] ?? parent?.owners?.[0] })) onClose(); else { setStarting(false); setFailed(true); }
+    // Like in other players: a title goes on with its list, a single one with similar music.
+    const single = item.kind === 'track' || /:\/\/track\//.test(item.id), list = parent && /:\/\/(playlist|album)\//.test(parent.id) ? parent.id : undefined;
+    const owner = item.owners?.[0] ?? parent?.owners?.[0];
+    if (await onStart(item, { shuffle, ...(single ? { radio: true, ...(list ? { within: list } : {}) } : {}), ...(owner ? { owner } : {}) })) onClose(); else { setStarting(false); setFailed(true); }
   };
   const row = (item: MediaItem, index: number) => <li key={`${item.id}:${index}`}>
     <button type="button" disabled={starting} onClick={() => item.expand ? setPath(value => [...value, item]) : void start(item)}><Cover item={item} /><span><strong>{item.title}</strong><small>{[query && !parent ? kindOf(item)?.one : undefined, item.artist].filter(Boolean).join(' · ')}</small></span>

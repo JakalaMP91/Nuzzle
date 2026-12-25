@@ -14,7 +14,7 @@ const css = ['app/globals.css', 'app/diary.css', 'features/dashboard3d/dashboard
 const service = createDashboardSyncService({ db: sqliteTestDb(['0015_dashboard_model.sql']).db, identify: async () => 'test@example.test' });
 const lights = { 'light.a': { state: 'off', can_dim: true }, 'light.b': { state: 'off', can_dim: true }, 'light.c': { state: 'unavailable' } };
 const sensors = { 'sensor.w_state': 'running', 'sensor.w_phase': 'Spülen', 'sensor.w_remaining': '34', 'sensor.w_progress': '60', 'sensor.temp': '21.6', 'sensor.hum': '57.98' };
-const box = { state: 'playing', media: { title: 'Testlied', artist: 'Testband', volume: 20, cover: 'abc', shuffle: false, can: ['play', 'pause', 'next', 'previous', 'volume', 'shuffle', 'browse', 'library'] } }; let music = [], together = false;
+const box = { state: 'playing', media: { title: 'Testlied', artist: 'Testband', volume: 20, cover: 'abc', shuffle: false, can: ['play', 'pause', 'next', 'previous', 'volume', 'shuffle', 'browse', 'library', 'queue'] } }; const second = { state: 'idle', media: { volume: 10, can: ['play', 'volume', 'browse', 'library'] } }; let music = [], together = false;
 const own = { title: 'Eigene Liste', type: 'music', id: 'library://playlist/1', kind: 'playlist', play: true, expand: true, owners: ['Anna'] }, other = { ...own, title: 'Fremde Liste', id: 'library://playlist/2', owners: ['Ben'] }, song = { title: 'Lied Eins', type: 'music', id: 'library://track/1', artist: 'Testband', kind: 'track', play: true, expand: false };
 const coffee = { mode: 'Standby', profile: 'Klassik', status: 'Idle' }; let brew = [], brewError = null;
 const coffeeStates = () => [{ entity_id: 'sensor.k_mode', state: coffee.mode }, { entity_id: 'sensor.k_selected_profile', state: coffee.profile }, { entity_id: 'sensor.k_status', state: coffee.status }, { entity_id: 'sensor.k_current', state: '93' }, { entity_id: 'sensor.k_target', state: coffee.mode === 'Standby' ? '0' : '93' }, { entity_id: 'select.k_mode', state: coffee.mode, controllable: true, options: ['Standby', 'Brew', 'Steam', 'Hot Water', 'Grind'] }, { entity_id: 'select.k_profile', state: coffee.profile, controllable: true, options: ['Klassik', 'Turbo', '[Utility] Descale'] }, { entity_id: 'button.k_start_brew', state: 'unknown', controllable: true }, { entity_id: 'button.k_stop_brew', state: 'unknown', controllable: true }];
@@ -30,12 +30,13 @@ async function device(viewport) {
     if (url.origin !== 'http://localhost') return route.abort();
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><div id="root"></div><script src="/app.js"></script>` });
     if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text });
-    if (url.pathname === '/api/home-assistant/states') return route.fulfill({ json: { states: Object.entries(lights).map(([entity_id, light]) => ({ entity_id, controllable: true, ...light })).concat(Object.entries(sensors).map(([entity_id, state]) => ({ entity_id, state })), [{ entity_id: 'media_player.box', controllable: true, ...box }], coffeeStates()) } });
+    if (url.pathname === '/api/home-assistant/states') return route.fulfill({ json: { states: Object.entries(lights).map(([entity_id, light]) => ({ entity_id, controllable: true, ...light })).concat(Object.entries(sensors).map(([entity_id, state]) => ({ entity_id, state })), [{ entity_id: 'media_player.box', controllable: true, ...box }, { entity_id: 'media_player.two', controllable: true, ...second }], coffeeStates()) } });
     if (url.pathname === '/api/home-assistant/media') {
       if (request.method() === 'GET') return route.fulfill({ status: 404, json: {} });
       const command = request.postDataJSON(); music.push(command);
       if (command.action === 'browse') return route.fulfill({ json: { items: [song] } });
       if (command.action === 'library' || command.action === 'search') return route.fulfill({ json: { items: command.query ? [song, other] : command.kind === 'playlist' ? together ? [own, other].map(item => ({ ...item, owners: ['Anna', 'Ben'] })) : [own, other] : [], me: 'Anna', people: ['Anna', 'Ben'], missing: [] } });
+      if (command.action === 'take') { second.state = 'playing'; second.media.title = box.media.title; box.state = 'idle'; return route.fulfill({ json: { entity_id: command.entity_id, ...second } }); }
       if (command.action === 'shuffle') { box.media.shuffle = command.shuffle; return route.fulfill({ json: { entity_id: command.entity_id, ...box } }); }
       if (command.action === 'volume') box.media.volume = command.volume; else box.state = command.action === 'pause' ? 'paused' : 'playing';
       return route.fulfill({ json: { entity_id: command.entity_id, ...box } });
@@ -164,6 +165,10 @@ try {
   await page.getByRole('button', { name: 'Gute Nacht: alle Lampen ausschalten' }).click(); await page.getByText('Alles aus', { exact: true }).waitFor(); assert.deepEqual(commands.map(item => item.entity_id).sort(), burning.sort()); assert.ok(Object.values(lights).every(light => light.state !== 'on')); assert.equal(await page.getByRole('button', { name: /^Gute Nacht/ }).count(), 0);
   console.log('PASS good night switches off exactly the lamps that are on');
   await phone.chip('Raum rechts').locator('button').first().click();
+  const taking = page.getByRole('button', { name: 'Musik von Testbox auf Zweitbox weiterspielen' });
+  await taking.waitFor(); if (shots) await page.screenshot({ path: `${shots}/phone-take.png` }); await taking.click(); await taking.waitFor({ state: 'detached' });
+  assert.deepEqual(music.at(-1), { entity_id: 'media_player.two', action: 'take', from: 'media_player.box' }); second.state = 'idle'; delete second.media.title; box.state = 'playing';
+  lights['light.a'].state = lights['light.a'].state === 'on' ? 'off' : 'on'; const seen = Date.now(); await page.waitForRequest(request => request.url().endsWith('/states'), { timeout: 5000 }); assert.ok(Date.now() - seen < 4500, 'changes from elsewhere show up within seconds'); lights['light.a'].state = lights['light.a'].state === 'on' ? 'off' : 'on';
   console.log('PASS speaker is paused, resumed, adjusted and started from the selection');
 
   const card = page.locator('.home3d-coffee:not(.home3d-robot)'), stop = card.getByRole('button', { name: 'Stopp' }); await card.getByRole('button', { name: 'Testmaschine einschalten' }).click(); await card.getByText('Bereit', { exact: false }).waitFor();
