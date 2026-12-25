@@ -1,0 +1,129 @@
+.home3d { --glass: #ffffffd9; --glass-line: #ffffffb0; --ink: #24212d; --soft: #615d6b; --lit: #ffb648; --lit-ink: #4a2a00; position: absolute; inset: 0; overflow: hidden; color: var(--ink); background: radial-gradient(120% 90% at 50% 38%, #f7f6f4, #dedcda 70%, #cfccca); transition: background .6s; font-size: .9rem; }
+.home3d.is-night { --glass: #25262edb; --glass-line: #ffffff1f; --ink: #f4f2ee; --soft: #b4b1ba; background: radial-gradient(120% 90% at 50% 38%, #2c2e38, #191a21 70%, #121318); }
+.home3d-view { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+.home3d-view:active { cursor: grabbing; }
+.home3d-view:focus-visible { outline: 3px solid var(--ring); outline-offset: -3px; }
+.home3d-view canvas { display: block; width: 100%; height: 100%; }
+.home3d button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; -webkit-tap-highlight-color: transparent; }
+.home3d button:disabled { cursor: default; }
+.home3d :is(button, input, select):focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+.home3d svg { width: 20px; height: 20px; flex: none; }
+
+/* Taps on markers are resolved by the canvas, so drag and pinch also work on top of them. */
+.home3d-markers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.home3d-markers > button { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; will-change: transform; }
+.home3d-markers > button > * { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); }
+.home3d-markers > button[hidden] { display: none; }
+.home3d-lamp i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--glass); color: var(--soft); border: 1px solid var(--glass-line); box-shadow: 0 3px 12px #0003; transition: width .2s, height .2s, background .25s, box-shadow .25s; }
+.home3d-lamp i svg { width: 18px; height: 18px; }
+.home3d-lamp.is-on { z-index: 1; }
+.home3d-lamp.is-on i { background: var(--lit); color: var(--lit-ink); border-color: #ffe2b0; box-shadow: 0 0 0 5px #ffb64838, 0 3px 14px #0004; }
+.home3d-lamp.is-unknown i { border: 1.5px dashed var(--soft); opacity: .75; }
+.home3d-lamp.is-free i { border: 1.5px dashed var(--ring); }
+.home3d-lamp.is-dot i { width: 9px; height: 9px; box-shadow: 0 0 0 1.5px #0003; }
+.home3d-lamp.is-dot svg { display: none; }
+.home3d-lamp.is-dot.is-on i { box-shadow: 0 0 0 3px #ffb64850; }
+.home3d-room-tag span { white-space: nowrap; padding: .2rem .55rem; border-radius: 99px; background: var(--glass); font-size: .72rem; font-weight: 650; box-shadow: 0 2px 8px #0002; }
+.home3d .is-busy, .home3d-lamp.is-busy i { animation: home3d-pulse 1s ease-in-out infinite alternate; }
+@keyframes home3d-pulse { to { opacity: .45; } }
+
+.home3d-top { position: absolute; inset: 10px 12px auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; pointer-events: none; }
+.home3d-top > * { pointer-events: auto; }
+.home3d-status, .home3d-tools { background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 4px 18px #0000001f; border-radius: 99px; }
+.home3d-status { display: flex; align-items: center; gap: .5rem; margin: 0; padding: .55rem .9rem; font-weight: 650; font-size: .82rem; }
+.home3d-status b { width: 9px; height: 9px; border-radius: 50%; background: var(--soft); opacity: .5; }
+.home3d-status b.is-lit { background: var(--lit); opacity: 1; box-shadow: 0 0 9px var(--lit); }
+.home3d-tools { display: flex; padding: 2px; }
+.home3d-tools button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
+.home3d-tools button[aria-pressed=true] { background: var(--primary); color: var(--primary-foreground); }
+
+.home3d-dock { position: absolute; inset: auto 0 0; display: flex; gap: 8px; padding: 8px 12px 14px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.home3d-dock::-webkit-scrollbar { display: none; }
+.home3d-dock::before, .home3d-dock::after { content: ""; margin: auto; }
+.home3d-chip { flex: none; display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 20px; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 4px 18px #0000001f; }
+.home3d-chip > button:first-child { text-align: left; padding: .3rem .5rem .3rem .7rem; min-height: 46px; border-radius: 14px; }
+.home3d-chip strong, .home3d-chip small { display: block; line-height: 1.25; }
+.home3d-chip strong { font-size: .88rem; } .home3d small { color: var(--soft); font-size: .74rem; }
+.home3d-power, .home3d-icon { display: grid; place-items: center; flex: none; width: 46px; height: 46px; padding: 0; border-radius: 15px; background: color-mix(in srgb, var(--ink) 8%, transparent) !important; }
+.home3d-power.is-on, .home3d-icon.is-on { background: var(--lit) !important; color: var(--lit-ink) !important; }
+.home3d-power:disabled, .home3d-icon:disabled { opacity: .45; }
+
+.home3d-panel { position: absolute; right: 12px; top: 68px; bottom: auto; width: min(350px, 42%); max-height: calc(100% - 82px); display: flex; flex-direction: column; border-radius: 26px; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(22px) saturate(1.5); box-shadow: 0 14px 44px #0003; animation: home3d-in .35s cubic-bezier(.2,.8,.3,1); }
+@keyframes home3d-in { from { opacity: 0; transform: translateY(18px); } }
+.home3d-panel header { display: flex; align-items: center; gap: .7rem; padding: 12px; }
+.home3d-panel header > div { flex: 1; min-width: 0; }
+.home3d-panel h2 { margin: 0; font-size: 1.08rem; } .home3d-panel header p { margin: 0; color: var(--soft); font-size: .8rem; }
+.home3d-panel ul { list-style: none; margin: 0; padding: 0; }
+.home3d-panel > ul { overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; }
+.home3d-group h3 { margin: .7rem 0 .2rem; font-size: .76rem; color: var(--soft); font-weight: 650; }
+.home3d-row { display: flex; align-items: center; gap: .75rem; padding: 6px 0; min-height: 58px; }
+.home3d-row > div { flex: 1; min-width: 0; }
+.home3d-row span { display: block; font-weight: 600; line-height: 1.25; } .home3d-row small { overflow-wrap: anywhere; }
+.home3d-row input[type=range] { appearance: none; display: block; width: 100%; height: 34px; margin: 2px 0 0; background: none; touch-action: pan-y; cursor: pointer; }
+.home3d-row input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 9px; background: linear-gradient(90deg, var(--lit) var(--fill), color-mix(in srgb, var(--ink) 14%, transparent) var(--fill)); }
+.home3d-row input[type=range]::-moz-range-track { height: 10px; border-radius: 9px; background: linear-gradient(90deg, var(--lit) var(--fill), color-mix(in srgb, var(--ink) 14%, transparent) var(--fill)); }
+.home3d-row input[type=range]::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; margin-top: -8px; border-radius: 50%; background: #fff; box-shadow: 0 2px 7px #0005; }
+.home3d-row input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 7px #0005; }
+.home3d-row input:disabled { opacity: .55; }
+.home3d .home3d-button { min-height: 44px; padding: .4rem .9rem; border-radius: 14px; background: color-mix(in srgb, var(--ink) 9%, transparent); font-weight: 600; font-size: .84rem; }
+.home3d .home3d-button.is-primary { background: var(--primary); color: var(--primary-foreground); } .home3d .home3d-button.is-quiet { background: none; }
+.home3d .home3d-button:disabled { opacity: .45; }
+
+.home3d-dialog { margin: auto; width: min(400px, calc(100% - 32px)); padding: 20px; border: 0; border-radius: 24px; background: var(--card); color: var(--foreground); --ink: var(--foreground); --soft: var(--muted-foreground); box-shadow: 0 20px 70px #0006; }
+.home3d-dialog::backdrop { background: #0007; }
+.home3d-dialog h2 { margin: 0; font-size: 1.15rem; } .home3d-dialog p { margin: 0 0 .9rem; color: var(--soft); }
+.home3d-dialog label { display: block; margin-bottom: .9rem; font-weight: 600; font-size: .84rem; }
+.home3d-dialog :is(select, input) { display: block; width: 100%; min-height: 46px; margin-top: .3rem; padding: .4rem .7rem; border: 1px solid var(--input); border-radius: 12px; background: var(--background); color: inherit; font: inherit; font-size: 1rem; }
+.home3d-dialog footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+.home3d-cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 2rem; text-align: center; color: var(--soft); pointer-events: none; } .home3d-cover button { pointer-events: auto; }
+.home3d-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--ink) 15%, transparent); border-top-color: var(--lit); animation: home3d-spin .9s linear infinite; }
+@keyframes home3d-spin { to { transform: rotate(1turn); } }
+.home3d .dashboard3d-notice { top: 66px; left: 12px; z-index: 4; padding: .7rem .9rem; border-radius: 16px; font-size: .84rem; box-shadow: 0 6px 24px #0003; }
+
+@media (max-width: 700px) {
+  .home3d-panel { inset: auto 0 0; width: auto; max-height: 46%; border-radius: 26px 26px 0 0; border-width: 1px 0 0; }
+  .home3d-dock::before, .home3d-dock::after { content: none; }
+}
+@media (prefers-reduced-motion: reduce) { .home3d *, .home3d { animation: none !important; transition: none !important; } }
+
+/* Household machines are shown, never switched. */
+.home3d { --machine: #3f8fd6; --done: #3fa873; }
+.home3d-device i { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; color: var(--soft); background: radial-gradient(closest-side, var(--glass) 80%, transparent 82%), var(--glass-line); box-shadow: 0 3px 12px #0003; }
+.home3d-device.is-active { z-index: 1; } .home3d-device.is-active i { color: var(--machine); background: radial-gradient(closest-side, var(--glass-solid) 80%, transparent 82%), conic-gradient(var(--machine) var(--progress), color-mix(in srgb, var(--machine) 28%, var(--glass-solid)) 0); }
+.home3d { --glass-solid: #fff; } .home3d.is-night { --glass-solid: #25262e; }
+.home3d-device.is-done i { background: var(--done); color: #fff; }
+.home3d-device.is-unknown i { border: 1.5px dashed var(--soft); opacity: .75; }
+.home3d-device.is-dot i { width: 9px; height: 9px; background: var(--soft); opacity: .7; } .home3d-device.is-dot.is-active i { background: var(--machine); opacity: 1; box-shadow: 0 0 0 3px #3f8fd650; }
+.home3d-device.is-dot.is-done i { background: var(--done); opacity: 1; } .home3d-device.is-dot svg { display: none; }
+.home3d-activity { position: absolute; top: 66px; left: 12px; right: 12px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+.home3d-activity button { pointer-events: auto; display: flex; align-items: center; gap: .45rem; min-height: 44px; padding: .3rem .85rem; border-radius: 99px; font-size: .82rem; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 4px 18px #0000001f; }
+.home3d-activity svg { width: 18px; height: 18px; color: var(--machine); } .home3d-activity b { font-variant-numeric: tabular-nums; }
+.home3d-climate { display: flex; gap: .8rem; margin: 0; font-weight: 600; } .home3d-panel header .home3d-climate { color: var(--ink); font-size: .88rem; } .home3d-climate span { display: flex; align-items: center; gap: .2rem; } .home3d-climate svg { width: 14px; height: 14px; color: var(--machine); }
+.home3d-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.home3d-row .home3d-icon.is-active { background: color-mix(in srgb, var(--machine) 22%, transparent) !important; color: var(--machine); } .home3d-row .home3d-icon.is-done { background: var(--done) !important; color: #fff; }
+.home3d-machine .home3d-icon { display: grid; } .home3d-badge { font-size: 1.02rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.home3d-progress { height: 6px; margin-top: 6px; border-radius: 9px; overflow: hidden; background: color-mix(in srgb, var(--ink) 14%, transparent); } .home3d-progress i { display: block; height: 100%; border-radius: 9px; background: var(--machine); }
+.home3d-split { display: flex; align-items: center; justify-content: center; gap: 1px; min-width: 52px; height: 46px; border-radius: 15px; color: var(--soft) !important; } .home3d-split svg { width: 17px; height: 17px; transition: transform .2s; }
+.home3d-split[aria-expanded=true] svg:last-child { transform: rotate(180deg); } .home3d-split[aria-expanded=true] svg:first-child { opacity: .4; }
+.home3d-link > ul > li + li { margin-left: 22px; }
+.home3d-panel li.home3d-link { display: block; }
+
+/* Music: one accent for speakers, separate from lamps and machines. */
+.home3d { --music: #8a63e8; } .home3d.is-night { --music: #a98bf5; }
+.home3d-device.is-speaker.is-active i { background: var(--music); color: #fff; box-shadow: 0 0 0 5px color-mix(in srgb, var(--music) 25%, transparent), 0 3px 12px #0003; } .home3d-device.is-speaker.is-dot.is-active i { box-shadow: 0 0 0 3px color-mix(in srgb, var(--music) 35%, transparent); }
+.home3d-activity .home3d-playing { pointer-events: auto; display: flex; max-width: 100%; border-radius: 99px; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 4px 18px #0000001f; }
+.home3d-playing button { min-width: 0; background: none !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important; } .home3d-playing svg { flex: none; color: var(--music) !important; } .home3d-playing button + button { flex: none; min-width: 44px; padding: 0 !important; justify-content: center; }
+.home3d-playing span { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; } .home3d-playing b { color: var(--soft); font-weight: 500; white-space: nowrap; }
+.home3d-panel li.home3d-media { --lit: var(--music); display: block; margin-top: 8px; padding: 10px; border-radius: 20px; background: color-mix(in srgb, var(--ink) 6%, transparent); } .home3d-panel li.home3d-media.is-playing { background: color-mix(in srgb, var(--music) 14%, transparent); }
+.home3d-track { display: flex; align-items: center; gap: .75rem; } .home3d-track > div { flex: 1; min-width: 0; } .home3d-track :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.35; }
+.home3d-cover-art { flex: none; display: grid; place-items: center; width: 54px; height: 54px; overflow: hidden; border-radius: 13px; background: color-mix(in srgb, var(--music) 22%, transparent); color: var(--music); } .home3d-cover-art img { width: 100%; height: 100%; object-fit: cover; }
+.home3d-controls { display: flex; align-items: center; gap: 2px; margin-top: 6px; } .home3d-controls button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; } .home3d-controls button:disabled { opacity: .4; }
+.home3d-controls svg { width: 20px; height: 20px; } .home3d .home3d-controls .home3d-play { background: var(--music); color: #fff; }
+.home3d-controls label { flex: 1; min-width: 0; display: flex; align-items: center; gap: .5rem; margin-left: .5rem; } .home3d-controls label svg { flex: none; color: var(--soft); } .home3d-controls label small { min-width: 1.6rem; text-align: right; font-variant-numeric: tabular-nums; }
+.home3d-controls input { appearance: none; flex: 1; min-width: 0; width: 100%; height: 44px; margin: 0; background: none; touch-action: pan-y; cursor: pointer; }
+.home3d-controls input::-webkit-slider-runnable-track { height: 8px; border-radius: 9px; background: linear-gradient(90deg, var(--music) var(--fill), color-mix(in srgb, var(--ink) 14%, transparent) var(--fill)); } .home3d-controls input::-moz-range-track { height: 8px; border-radius: 9px; background: linear-gradient(90deg, var(--music) var(--fill), color-mix(in srgb, var(--ink) 14%, transparent) var(--fill)); }
+.home3d-controls input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -7px; border-radius: 50%; background: #fff; box-shadow: 0 2px 7px #0005; } .home3d-controls input::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 2px 7px #0005; }
+.home3d-picker header { display: flex; align-items: center; gap: .7rem; margin-bottom: .6rem; } .home3d-picker header > div { flex: 1; min-width: 0; } .home3d-picker header p { margin: 0; font-size: .82rem; }
+.home3d .home3d-picker ul { max-height: min(60vh, 460px); overflow-y: auto; margin: 0; padding: 0; } .home3d .home3d-picker li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.home3d-picker li > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: .7rem; min-height: 50px; padding: .4rem .6rem; border-radius: 14px; text-align: left; } .home3d-picker li span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; } .home3d-picker li svg { flex: none; width: 19px; height: 19px; color: var(--music); }
+.home3d-picker { --music: #8a63e8; } .home3d-panel li.home3d-media { scroll-margin: 12px; }

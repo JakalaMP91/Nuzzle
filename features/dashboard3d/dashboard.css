@@ -47,3 +47,4 @@
 .dashboard3d-placement { position:absolute; z-index:3; bottom:9.4rem; left:.5rem; display:flex; flex-wrap:wrap; gap:.2rem; }
 .dashboard3d-placement button { min-width:44px; min-height:44px; padding:.3rem .5rem; border:1px solid #ccc; border-radius:.6rem; color:#242323; background:#fffffff0; }
 @media (max-width: 700px) { .dashboard3d-stage { height: calc(100dvh - 142px - env(safe-area-inset-bottom)); } .dashboard3d-top button { font-size: .7rem; } }
+.dashboard3d-loading { padding: 2rem; text-align: center; color: var(--muted-foreground); }

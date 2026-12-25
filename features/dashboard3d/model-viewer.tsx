@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { dashboardFarPlane } from '@/lib/dashboard-camera';
 import { dashboardLightLevels, lightRepresentation } from '@/lib/dashboard-lighting';
 import { markerVisible, nonOverlappingMarkers, type ScreenMarker } from '@/lib/dashboard-marker-visibility';
+import { disposeModel } from './dispose-model';
 import type { DashboardAnchor } from '@/lib/dashboard-model-storage';
 
 type Actions = { zoom: (factor: number) => void; orbit: (horizontal: number, vertical: number) => void; pan: (horizontal: number, vertical: number) => void; reset: () => void; placeAt: (x:number,y:number) => void };
@@ -147,15 +148,4 @@ export default function ModelViewer({ file, anchors, placing, assigning, pending
     <div className="dashboard3d-controls" role="group" aria-label="Modell drehen"><button type="button" aria-label="Nach links drehen" onClick={() => actions.current?.orbit(-.2, 0)}>↶</button><button type="button" aria-label="Nach rechts drehen" onClick={() => actions.current?.orbit(.2, 0)}>↷</button><button type="button" aria-label="Nach oben drehen" onClick={() => actions.current?.orbit(0, -.2)}>↑</button><button type="button" aria-label="Nach unten drehen" onClick={() => actions.current?.orbit(0, .2)}>↓</button></div>
     <div className="dashboard3d-controls" role="group" aria-label="Modell verschieben"><button type="button" aria-label="Nach links verschieben" onClick={() => actions.current?.pan(-1, 0)}>←</button><button type="button" aria-label="Nach rechts verschieben" onClick={() => actions.current?.pan(1, 0)}>→</button><button type="button" aria-label="Nach oben verschieben" onClick={() => actions.current?.pan(0, 1)}>↑</button><button type="button" aria-label="Nach unten verschieben" onClick={() => actions.current?.pan(0, -1)}>↓</button></div>
     </div>;
-}
-function disposeModel(root: THREE.Object3D) {
-  root.traverse(object => {
-    if (!(object instanceof THREE.Mesh)) return;
-    object.geometry.dispose();
-    const materials = Array.isArray(object.material) ? object.material : [object.material];
-    for (const material of materials) {
-      for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
-      material.dispose();
-    }
-  });
 }

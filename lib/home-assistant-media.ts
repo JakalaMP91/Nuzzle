@@ -1,0 +1,87 @@
+import { controlPermissions, guardControl, readControlBody, trustedHaOrigin, type LightConfig } from './home-assistant-control.ts';
+
+export type MediaInfo = { title?: string; artist?: string; source?: string; volume?: number; cover?: string; can: string[] };
+export type MediaItem = { title: string; type: string; id: string; play: boolean; expand: boolean };
+export type MediaConfig = LightConfig & { HA_CONTROL_MEDIA?: string };
+type Identity = (request: Request) => Promise<string | null>;
+
+const headers = { 'Cache-Control': 'no-store' };
+const fail = (status: number, error: string) => Response.json({ error }, { status, headers });
+const player = /^media_player\.[a-z0-9_]+$/;
+// Bits of Home Assistant's MediaPlayerEntityFeature.
+const features: [string, number][] = [['pause', 1], ['volume', 4], ['previous', 16], ['next', 32], ['play', 16384]];
+const services: Record<string, string> = { play: 'media_play', pause: 'media_pause', next: 'media_next_track', previous: 'media_previous_track', volume: 'volume_set', start: 'play_media' };
+const short = (value: unknown, length = 200) => typeof value === 'string' && value.trim() ? value.trim().slice(0, length) : undefined;
+
+export const mediaPermissions = (config: MediaConfig, user: string | null) => controlPermissions(config, user, config.HA_CONTROL_MEDIA, player);
+
+export function mediaInfo(attributes: Record<string, unknown>): MediaInfo {
+  const flags = Number.isSafeInteger(attributes.supported_features) ? attributes.supported_features as number : 0;
+  const level = attributes.volume_level, picture = short(attributes.entity_picture, 4000);
+  // The picture address holds an access token; only a short fingerprint leaves the server.
+  let print = 5381; for (const char of `${picture}|${attributes.media_title}|${attributes.media_artist}`) print = (print * 33 ^ char.charCodeAt(0)) >>> 0;
+  const can = features.filter(([, bit]) => (flags & bit) !== 0).map(([name]) => name);
+  if ((flags & 131072) && (flags & 512)) can.push('browse');
+  const title = short(attributes.media_title), artist = short(attributes.media_artist) ?? short(attributes.media_album_artist), source = short(attributes.app_name, 60) ?? short(attributes.source, 60);
+  return { ...(title ? { title } : {}), ...(artist ? { artist } : {}), ...(source ? { source } : {}), ...(typeof level === 'number' && level >= 0 && level <= 1 ? { volume: Math.round(level * 100) } : {}), ...(picture ? { cover: print.toString(36) } : {}), can };
+}
+
+export async function handleMediaControl(request: Request, config: MediaConfig, identity: Identity): Promise<Response> {
+  const guard = await guardControl(request, config, identity);
+  if (guard instanceof Response) return guard;
+  const data = await readControlBody(request, 6000);
+  if (!data) return fail(400, 'Ungültige Anfrage.');
+  const { entity_id: entity, action, volume, type, id } = data, item = 'type' in data || 'id' in data;
+  const text = (value: unknown) => typeof value === 'string' && value.length <= 2000;
+  if (Object.keys(data).some(key => !['entity_id', 'action', 'volume', 'type', 'id'].includes(key)) || typeof entity !== 'string' || !mediaPermissions(config, guard.user).includes(entity) || typeof action !== 'string' || !(action === 'browse' || Object.hasOwn(services, action)) ||
+    ('volume' in data) !== (action === 'volume') || ('volume' in data && (!Number.isInteger(volume) || (volume as number) < 0 || (volume as number) > 100)) ||
+    (item && action !== 'browse' && action !== 'start') || (action === 'start' && !item) ||
+    // Speakers only play what Home Assistant offers, never a free web address.
+    (item && (!text(type) || !type || !text(id) || (action === 'start' && !id) || /^\s*(https?|ftp|rtsp|rtmp|file|data):/i.test(id as string)))) return fail(400, 'Ungültige Anfrage.');
+
+  const call = (path: string, method: string, body?: unknown) => config.HA_VPC!.fetch(new URL(path, guard.origin).toString(), { method, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(10000), headers: { Authorization: `Bearer ${config.HA_TOKEN}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const content = item ? { media_content_type: type, media_content_id: id } : {};
+  try {
+    if (action === 'browse') {
+      const response = await call('/api/services/media_player/browse_media?return_response', 'POST', { entity_id: entity, ...content });
+      if (!response.ok) throw new Error();
+      const answer = await response.json() as { service_response?: Record<string, { children?: unknown }> }, children = answer?.service_response?.[entity]?.children;
+      if (!Array.isArray(children)) throw new Error();
+      const items: MediaItem[] = children.slice(0, 200).flatMap(child => {
+        const title = short(child?.title), kind = child?.media_content_type, key = child?.media_content_id;
+        return title && text(kind) && kind && text(key) && (child.can_play === true || child.can_expand === true) ? [{ title, type: kind, id: key, play: child.can_play === true, expand: child.can_expand === true }] : [];
+      });
+      return Response.json({ items }, { headers });
+    }
+    const response = await call(`/api/services/media_player/${services[action]}`, 'POST', { entity_id: entity, ...content, ...(action === 'volume' ? { volume_level: (volume as number) / 100 } : {}) });
+    if (!response.ok) throw new Error();
+    // The answer always carries the state Home Assistant reports, even if it has not caught up yet.
+    for (const delay of [300, 700, 1200]) {
+      await new Promise(resolve => setTimeout(resolve, delay));
+      const read = await call(`/api/states/${entity}`, 'GET');
+      if (!read.ok) throw new Error();
+      const body = await read.json() as { entity_id?: unknown; state?: unknown; attributes?: Record<string, unknown> };
+      if (body?.entity_id !== entity || typeof body.state !== 'string') throw new Error();
+      const media = mediaInfo(body.attributes ?? {});
+      const reached = action === 'play' || action === 'start' ? body.state === 'playing' : action === 'pause' ? body.state !== 'playing' && body.state !== 'buffering' : action === 'volume' ? media.volume === volume : true;
+      if (reached || delay === 1200) return Response.json({ entity_id: entity, state: body.state.slice(0, 255), media }, { headers });
+    }
+    throw new Error();
+  } catch { return fail(502, 'Der Lautsprecher hat nicht geantwortet.'); }
+}
+
+// Covers are fetched by the server, so neither token nor address reaches the browser.
+export async function handleMediaCover(request: Request, config: MediaConfig, identity: Identity): Promise<Response> {
+  if (!await identity(request)) return fail(401, 'Nicht angemeldet oder kein Zugriff.');
+  const entity = new URL(request.url).searchParams.get('entity') ?? '', origin = trustedHaOrigin(config);
+  if (!origin || config.HA_ENABLED !== 'true' || !config.HA_TOKEN?.trim() || typeof config.HA_VPC?.fetch !== 'function') return fail(503, 'Home Assistant ist nicht eingerichtet.');
+  if (!player.test(entity) || !(config.HA_ALLOWED_ENTITIES ?? '').split(',').map(value => value.trim()).includes(entity)) return fail(404, 'Kein Cover.');
+  try {
+    const response = await config.HA_VPC.fetch(new URL(`/api/media_player_proxy/${entity}`, origin).toString(), { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { Authorization: `Bearer ${config.HA_TOKEN}` } });
+    const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
+    if (!response.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(type) || Number(response.headers.get('content-length') ?? 0) > 5_000_000) return fail(404, 'Kein Cover.');
+    const bytes = await response.arrayBuffer();
+    if (!bytes.byteLength || bytes.byteLength > 5_000_000) return fail(404, 'Kein Cover.');
+    return new Response(bytes, { headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' } });
+  } catch { return fail(502, 'Kein Cover.'); }
+}

@@ -1,6 +1,6 @@
 {
   "name": "site-creator-vinext-starter",
-  "version": "0.29.0",
+  "version": "0.32.0",
   "private": true,
   "engines": {
     "node": ">=22.13.0"
@@ -14,7 +14,7 @@
     "db:generate": "drizzle-kit generate",
     "test": "node --experimental-strip-types --test \"lib/*.test.mjs\"",
     "test:browser": "node scripts/test-household-browser.mjs",
-    "test:dashboard": "node scripts/test-dashboard-anchors-browser.mjs && node scripts/test-model-persistence-browser.mjs",
+    "test:dashboard": "node scripts/test-dashboard-anchors-browser.mjs && node scripts/test-apartment-browser.mjs && node scripts/test-model-persistence-browser.mjs",
     "test:startup": "node scripts/test-nuzzle-startup-browser.mjs",
     "check:release": "node scripts/check-release.mjs"
   },

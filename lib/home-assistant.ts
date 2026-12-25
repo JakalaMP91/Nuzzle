@@ -1,7 +1,8 @@
-import { lightPermissions, trustedHaOrigin, type LightConfig } from './home-assistant-control.ts';
+import { lightPermissions, trustedHaOrigin } from './home-assistant-control.ts';
+import { mediaInfo, mediaPermissions, type MediaConfig } from './home-assistant-media.ts';
 type Identity = (request: Request) => Promise<string | null>;
 type VpcService = { fetch(resource: string, init: RequestInit): Promise<Response> };
-type Config = LightConfig & { HA_VPC?: VpcService };
+type Config = MediaConfig & { HA_VPC?: VpcService };
 const headers = { "Cache-Control": "no-store" };
 const dimModes = new Set(['brightness', 'color_temp', 'hs', 'xy', 'rgb', 'rgbw', 'rgbww', 'white']);
 const modes = new Set(['unknown', 'onoff', ...dimModes]);
@@ -17,7 +18,7 @@ function canDim(attributes: Record<string, unknown>): boolean {
 export async function handleHomeAssistantStates(request: Request, config: Config, identity: Identity): Promise<Response> {
   const user = await identity(request);
   if (!user) return Response.json({ error: "Nicht angemeldet oder kein Zugriff." }, { status: 401, headers });
-  const controllable = lightPermissions(config, user);
+  const controllable = [...lightPermissions(config, user), ...mediaPermissions(config, user)];
   const origin = trustedHaOrigin(config);
   if (!origin) {
     return Response.json({ error: "Home Assistant ist nicht eingerichtet." }, { status: 503, headers });
@@ -27,7 +28,8 @@ export async function handleHomeAssistantStates(request: Request, config: Config
     return Response.json({ error: "Home Assistant ist nicht eingerichtet." }, { status: 503, headers });
   }
   try {
-    const states = await Promise.all(ids.map(async (id) => {
+    // A single missing device must not hide all others.
+    const results = await Promise.allSettled(ids.map(async (id) => {
       const response = await config.HA_VPC!.fetch(new URL(`/api/states/${id}`, origin).toString(), {
         method: "GET", headers: { Authorization: `Bearer ${config.HA_TOKEN}` }, redirect: "manual", signal: AbortSignal.timeout(5000),
       });
@@ -36,8 +38,10 @@ export async function handleHomeAssistantStates(request: Request, config: Config
       if (!body || typeof body !== "object" || !("entity_id" in body) || body.entity_id !== id || !("state" in body) || typeof body.state !== "string" || body.state.length > 255) throw new Error();
       const attributes = 'attributes' in body && body.attributes && typeof body.attributes === 'object' ? body.attributes as Record<string, unknown> : {};
       const brightness = attributes.brightness;
-      return { entity_id: id, state: body.state, ...(controllable.includes(id) ? { controllable: true } : {}), ...(id.startsWith('light.') && canDim(attributes) ? { can_dim: true } : {}), ...(id.startsWith('light.') && Number.isInteger(brightness) && (brightness as number) >= 1 && (brightness as number) <= 255 ? { brightness } : {}) };
+      return { entity_id: id, state: body.state, ...(controllable.includes(id) ? { controllable: true } : {}), ...(id.startsWith('light.') && canDim(attributes) ? { can_dim: true } : {}), ...(id.startsWith('light.') && Number.isInteger(brightness) && (brightness as number) >= 1 && (brightness as number) <= 255 ? { brightness } : {}), ...(id.startsWith('media_player.') ? { media: mediaInfo(attributes) } : {}) };
     }));
+    if (results.every(result => result.status === 'rejected')) throw new Error();
+    const states = results.map((result, index) => result.status === 'fulfilled' ? result.value : { entity_id: ids[index], state: 'unavailable' });
     return Response.json({ states }, { headers });
   } catch {
     return Response.json({ error: "Home Assistant ist nicht erreichbar." }, { status: 502, headers });

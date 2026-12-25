@@ -1,5 +1,32 @@
 # Änderungen
 
+## 0.32.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Lautsprecher im 3D-Zuhause: laufender Titel mit Cover, Wiedergabe, Pause, Titelsprung, Lautstärke und Auswahl der in Home Assistant angebotenen Musik. Läuft Musik, steht sie mit Pausetaste auch in der Übersicht.
+- Neue Freigabeliste `HA_CONTROL_MEDIA`: Nur dort genannte `media_player.*` lassen sich bedienen. Freie Webadressen werden abgewiesen, Cover liefert Nuzzle selbst aus.
+- Die Kaffeemaschine zeigt das gewählte Profil sowie Dampf, Heißwasser und Mahlen; Standby kommt aus dem gemeldeten Modus.
+
+## 0.31.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Waschmaschine, Trockner und Kaffeemaschine erscheinen im 3D-Zuhause, nur zur Anzeige: Zustand, Phase, Restzeit und Fortschritt (WashData) sowie Aufheizen, Ist- und Solltemperatur (GaggiMate). Laufende Geräte stehen auch in der Übersicht.
+- Die Raumansicht zeigt Temperatur und Luftfeuchtigkeit, wenn das Modell Sensoren für den Raum nennt.
+- Lampen lassen sich verknüpfen und schalten und dimmen dann gemeinsam. Der Knopf mit dem Kettenglied klappt sie auf, um sie bis zum Verlassen des Raums einzeln zu schalten.
+- Lampen an Steckdosen und Relais (`switch.*`) lassen sich einzeln für die Lampensteuerung freigeben. Helligkeit bleibt auf `light.*` beschränkt.
+- Vorbereitete Modelle können die Home-Assistant-Lampe je Lampenplatz mitbringen. Freie Plätze werden damit vorbelegt, eigene Zuordnungen bleiben.
+- Ein einzelnes fehlendes Gerät macht nicht mehr alle Zustände unlesbar. Verspätet gemeldete Schaltzustände werden bis zu etwa zwei Sekunden abgewartet.
+
+## 0.30.0
+
+Am 25.12.2026 veröffentlicht.
+
+- 3D-Ansicht für vorbereitete Wohnungsmodelle neu aufgebaut: vorberechnetes Tages- und Lampenlicht, frei drehbare Übersicht, Draufsicht je Raum, Lampen einzeln oder raumweise schalten, Helligkeit per Regler, Tag- und Nachtansicht. Andere GLB-Dateien nutzen weiterhin die bisherige Ansicht.
+- Modell und Lampenzuordnung werden über die private D1-Datenbank auf alle angemeldeten Geräte übertragen. Ohne Verbindung bleibt die lokale Kopie nutzbar. Erfordert die Migration `0015_dashboard_model.sql`.
+- Doppelte Zuordnungen derselben Lampe oder desselben Lampenplatzes werden abgewiesen.
+
 ## 0.29.0
 
 Am 25.12.2026 veröffentlicht.

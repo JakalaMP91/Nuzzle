@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { build } from 'esbuild';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { browserLaunchOptions } from './browser-options.mjs';
+import { syntheticApartment } from './synthetic-apartment.mjs';
+import { createDashboardSyncService } from '../lib/dashboard-sync-service.ts';
+import { sqliteTestDb } from '../lib/sqlite-test-db.mjs';
+
+// Two devices share one mocked household. No real Home Assistant is contacted.
+const { chromium } = createRequire(import.meta.url)('playwright');
+const bundle = await build({ stdin: { contents: `import Home from './app/page'; import {NuzzleThemeProvider} from './components/nuzzle-theme'; import {createRoot} from 'react-dom/client'; createRoot(document.getElementById('root')).render(<NuzzleThemeProvider><Home/></NuzzleThemeProvider>);`, loader: 'tsx', resolveDir: process.cwd() }, bundle: true, jsx: 'automatic', write: false, loader: { '.css': 'empty' }, define: { 'process.env.NODE_ENV': '"production"' } });
+const css = ['app/globals.css', 'app/diary.css', 'features/dashboard3d/dashboard.css', 'features/dashboard3d/apartment.css'].map(file => readFileSync(file, 'utf8').replace(/^@import.*$/gm, '')).join('\n');
+const service = createDashboardSyncService({ db: sqliteTestDb(['0015_dashboard_model.sql']).db, identify: async () => 'test@example.test' });
+const lights = { 'light.a': { state: 'off', can_dim: true }, 'light.b': { state: 'off', can_dim: true }, 'light.c': { state: 'unavailable' } };
+const sensors = { 'sensor.w_state': 'running', 'sensor.w_phase': 'Spülen', 'sensor.w_remaining': '34', 'sensor.w_progress': '60', 'sensor.temp': '21.6', 'sensor.hum': '57.98' };
+const box = { state: 'playing', media: { title: 'Testlied', artist: 'Testband', volume: 20, cover: 'abc', can: ['play', 'pause', 'next', 'previous', 'volume', 'browse'] } }; let music = [];
+let commands = [], failOn = null;
+const shots = process.env.APARTMENT_TEST_SCREENSHOTS; if (shots) mkdirSync(shots, { recursive: true });
+const browser = await chromium.launch(browserLaunchOptions());
+
+async function device(viewport) {
+  const context = await browser.newContext({ viewport, hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce' }), errors = [];
+  await context.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.origin !== 'http://localhost') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><div id="root"></div><script src="/app.js"></script>` });
+    if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text });
+    if (url.pathname === '/api/home-assistant/states') return route.fulfill({ json: { states: Object.entries(lights).map(([entity_id, light]) => ({ entity_id, controllable: true, ...light })).concat(Object.entries(sensors).map(([entity_id, state]) => ({ entity_id, state })), [{ entity_id: 'media_player.box', controllable: true, ...box }]) } });
+    if (url.pathname === '/api/home-assistant/media') {
+      if (request.method() === 'GET') return route.fulfill({ status: 404, json: {} });
+      const command = request.postDataJSON(); music.push(command);
+      if (command.action === 'browse') return route.fulfill({ json: { items: command.id ? [{ title: 'Preset Eins', type: 'music', id: '1', play: true, expand: false }] : [{ title: 'Presets', type: 'folder', id: 'p', play: false, expand: true }] } });
+      if (command.action === 'volume') box.media.volume = command.volume; else box.state = command.action === 'pause' ? 'paused' : 'playing';
+      return route.fulfill({ json: { entity_id: command.entity_id, ...box } });
+    }
+    if (url.pathname === '/api/home-assistant/control') {
+      const command = request.postDataJSON(), light = lights[command.entity_id]; commands.push(command);
+      if (command.entity_id === failOn) return route.fulfill({ status: 502, json: { error: 'x' } });
+      if (command.brightness !== undefined) light.brightness = command.brightness; else { light.state = command.state ?? (light.state === 'on' ? 'off' : 'on'); if (light.state === 'on') light.brightness ??= 255; }
+      return route.fulfill({ json: { entity_id: command.entity_id, state: light.state, ...(light.state === 'on' ? { brightness: light.brightness } : {}) } });
+    }
+    if (url.pathname === '/api/dashboard-model') {
+      const response = await service[request.method()](new Request(url, { method: request.method(), headers: { origin: 'http://localhost', 'content-type': request.headers()['content-type'] ?? 'text/plain' }, ...(request.method() === 'GET' ? {} : { body: request.postData() }) }));
+      return route.fulfill({ status: response.status, contentType: response.headers.get('content-type') ?? undefined, body: await response.text() });
+    }
+    return route.fulfill({ status: 503, json: {} });
+  });
+  const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); page.setDefaultTimeout(10000);
+  await page.goto('http://localhost'); await page.locator('.app-shell').waitFor();
+  const open = () => page.locator(viewport.width < 700 ? '.bottom-nav-scroll button' : '.rail-link').filter({ hasText: '3D' }).click();
+  return { page, open, errors, chip: name => page.locator('.home3d-chip').filter({ hasText: name }) };
+}
+const ready = page => page.locator('.home3d-tools').waitFor().then(() => page.locator('.home3d-cover').waitFor({ state: 'detached' }));
+
+try {
+  const phone = await device({ width: 390, height: 844 }), { page } = phone; await phone.open();
+  await page.getByRole('button', { name: 'Zu den Einstellungen' }).click();
+  await page.locator('input[type=file][aria-label="3D-Modell auswählen"]:enabled').setInputFiles({ name: 'home.glb', mimeType: 'model/gltf-binary', buffer: syntheticApartment() });
+  await page.getByText('Auf allen Geräten verfügbar').waitFor(); await phone.open(); await ready(page);
+  await page.getByRole('button', { name: 'Lampen verbinden', exact: true }).click();
+  for (const [spot, entity, name] of [['Testlampe A', 'light.a', 'Leselampe'], ['Testlampe B', 'light.b', ''], ['Testlampe C', 'light.c', '']]) {
+    await page.locator('.home3d-row').filter({ hasText: spot }).getByRole('button', { name: 'Verbinden', exact: true }).click();
+    const dialog = page.getByRole('dialog'); await dialog.getByLabel('Lampe in Home Assistant').selectOption(entity); if (name) await dialog.getByLabel('Eigener Name').fill(name);
+    await dialog.getByRole('button', { name: 'Speichern' }).click(); await dialog.waitFor({ state: 'detached' });
+  }
+  await page.getByRole('button', { name: 'Fertig' }).click(); assert.equal(commands.length, 0, 'connecting never switches');
+  console.log('PASS model is shared and lamps are connected once');
+
+  const tablet = await device({ width: 1180, height: 820 }); await tablet.open(); await ready(tablet.page);
+  await tablet.chip('Raum rechts').getByText('Nicht verfügbar').waitFor();
+  assert.equal(await tablet.chip('Raum rechts').locator('.home3d-power').isDisabled(), true, 'unavailable is neither off nor switchable');
+  console.log('PASS second device receives model and connections');
+
+  await tablet.page.getByRole('button', { name: 'Raum links einschalten' }).click();
+  await tablet.chip('Raum links').getByText('2 von 2 an').waitFor(); assert.deepEqual(commands.map(item => item.entity_id), ['light.a', 'light.b']);
+  console.log('PASS whole room is switched lamp by lamp');
+
+  commands = []; await tablet.chip('Raum links').locator('button').first().click(); await tablet.page.getByRole('heading', { name: 'Raum links' }).waitFor();
+  const slider = tablet.page.getByLabel('Leselampe Helligkeit'); await slider.focus(); await slider.press('Home');
+  await tablet.page.waitForFunction(() => document.querySelector('.home3d-row small')?.textContent === '1 %'); assert.equal(commands.length, 1); assert.equal(commands[0].brightness, 3);
+  await tablet.page.waitForTimeout(300); if (shots) await tablet.page.screenshot({ path: `${shots}/tablet-room.png` });
+  // The marker sits on the canvas: a real tap at its position must switch exactly this lamp.
+  const marker = await tablet.page.locator('.home3d-lamp:not([hidden]) i').nth(1).boundingBox(); commands = [];
+  await tablet.page.mouse.click(marker.x + marker.width / 2, marker.y + marker.height / 2);
+  await tablet.page.locator('.home3d-row').filter({ hasText: 'Testlampe B' }).getByText('Aus', { exact: true }).waitFor(); assert.deepEqual(commands.map(item => item.entity_id), ['light.b']);
+  console.log('PASS single lamp by marker and brightness by slider');
+
+  await tablet.page.getByRole('button', { name: 'Zur Übersicht' }).click(); await tablet.page.waitForTimeout(300); commands = [];
+  const view = await tablet.page.locator('.home3d-view').boundingBox(), x = view.x + view.width / 2, y = view.y + view.height / 2;
+  await tablet.page.mouse.move(x, y); await tablet.page.mouse.down(); await tablet.page.mouse.move(x + 160, y + 30, { steps: 6 }); await tablet.page.mouse.up();
+  await tablet.page.getByRole('button', { name: 'Ansicht zurücksetzen' }).click(); await tablet.page.getByRole('button', { name: 'Ansicht zurücksetzen' }).waitFor({ state: 'detached' });
+  assert.equal(commands.length, 0, 'dragging never switches'); assert.equal(await tablet.page.locator('.home3d-panel').count(), 0, 'dragging never opens a room');
+  console.log('PASS free movement and reset');
+
+  lights['light.a'] = { state: 'off', can_dim: true }; lights['light.b'] = { state: 'off', can_dim: true };
+  commands = []; await page.reload(); await page.locator('.app-shell').waitFor(); await phone.open(); await ready(page);
+  await page.locator('.home3d-activity button').filter({ hasText: 'Testwäsche' }).getByText('34 min').waitFor(); if (shots) await page.screenshot({ path: `${shots}/phone-activity.png` });
+  await page.locator('.home3d-activity > button').click(); await page.getByRole('heading', { name: 'Raum links' }).waitFor();
+  await page.locator('.home3d-machine').getByText(/Läuft · Spülen · fertig gegen/).waitFor(); assert.match(await page.locator('.home3d-climate').innerText(), /21,6 °C[^]*58 %/);
+  assert.equal(await page.locator('.home3d-machine button').count(), 0, 'machines are never switchable'); assert.equal(commands.length, 0);
+  console.log('PASS running machine and climate are shown read-only');
+
+  await page.getByRole('button', { name: 'Zur Übersicht' }).click(); await page.getByRole('button', { name: 'Lampen verbinden', exact: true }).click();
+  await page.locator('.home3d-row').filter({ hasText: 'Leselampe' }).getByRole('button', { name: 'Ändern', exact: true }).click();
+  const dialog = page.getByRole('dialog'); await dialog.getByLabel('Gemeinsam schalten mit').selectOption('light.b'); await dialog.getByRole('button', { name: 'Speichern' }).click(); await dialog.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Fertig' }).click(); await phone.chip('Raum links').locator('button').first().click();
+  const pair = page.locator('.home3d-link'); assert.equal(await pair.locator('.home3d-row').count(), 1); commands = [];
+  await pair.getByRole('button', { name: /einschalten/ }).click(); await page.waitForFunction(() => document.querySelector('.home3d-link small')?.textContent?.includes('%')); assert.deepEqual(commands.map(item => item.entity_id), ['light.a', 'light.b']);
+  await pair.getByRole('button', { name: /einzeln schalten/ }).click(); assert.equal(await pair.locator('.home3d-row').count(), 3); commands = [];
+  await pair.locator('.home3d-row').nth(2).getByRole('button', { name: /ausschalten/ }).click(); await pair.getByText('1 von 2 an').waitFor(); assert.deepEqual(commands.map(item => item.entity_id), ['light.b']);
+  if (shots) await page.screenshot({ path: `${shots}/phone-linked.png` });
+  console.log('PASS linked lamps switch together and one by one');
+
+  await page.getByRole('button', { name: 'Zur Übersicht' }).click(); await page.locator('.home3d-playing').getByText('Testlied').waitFor(); music = [];
+  await page.getByRole('button', { name: 'Testbox pausieren' }).click(); await page.locator('.home3d-playing').waitFor({ state: 'detached' }); assert.deepEqual(music, [{ entity_id: 'media_player.box', action: 'pause' }]);
+  await phone.chip('Raum rechts').locator('button').first().click(); await page.getByRole('button', { name: 'Testbox abspielen' }).click(); await page.getByRole('button', { name: 'Testbox pausieren' }).waitFor();
+  const loud = page.getByLabel('Testbox Lautstärke'); music = []; await loud.focus(); await loud.press('ArrowRight'); await page.waitForFunction(() => document.querySelector('.home3d-controls label small')?.textContent === '21'); assert.deepEqual(music, [{ entity_id: 'media_player.box', action: 'volume', volume: 21 }]);
+  await page.getByRole('button', { name: 'Musik wählen für Testbox' }).click(); await page.getByRole('button', { name: 'Presets' }).click(); await page.getByRole('button', { name: 'Preset Eins' }).click(); await page.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.deepEqual(music.at(-1), { entity_id: 'media_player.box', action: 'start', type: 'music', id: '1' });
+  console.log('PASS speaker is paused, resumed, adjusted and started from the selection');
+
+  lights['light.a'] = { state: 'off', can_dim: true }; lights['light.b'] = { state: 'off', can_dim: true }; failOn = 'light.a'; commands = [];
+  await page.reload(); await page.locator('.app-shell').waitFor(); await phone.open(); await ready(page);
+  await page.getByRole('button', { name: 'Raum links einschalten' }).click(); await page.waitForFunction(() => document.querySelector('.home3d .dashboard3d-notice'));
+  await page.waitForTimeout(500); assert.deepEqual(commands.map(item => item.entity_id), ['light.a'], 'first unconfirmed command stops the room'); assert.equal(lights['light.b'].state, 'off');
+  if (shots) await page.screenshot({ path: `${shots}/phone-error.png` });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  console.log('PASS unconfirmed command stops the rest of the room');
+  assert.deepEqual([...phone.errors, ...tablet.errors], []);
+} finally { await browser.close(); }

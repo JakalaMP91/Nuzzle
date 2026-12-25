@@ -110,3 +110,18 @@ export const diaryCycleEntry = sqliteTable("diary_cycle_entry", {
   uniqueIndex("diary_cycle_person_kind_day").on(table.person, table.kind, table.startsOn),
   uniqueIndex("diary_cycle_person_day").on(table.person, table.startsOn),
 ]);
+
+// Private 3D model, split into base64 parts below D1's row size limit.
+export const dashboardModelChunk = sqliteTable("dashboard_model_chunk", {
+  modelId: text("model_id").notNull(),
+  part: integer("part").notNull(),
+  content: text("content").notNull(),
+}, table => [primaryKey({ columns: [table.modelId, table.part] })]);
+
+export const dashboardState = sqliteTable("dashboard_state", {
+  id: integer("id").primaryKey(),
+  revision: integer("revision").notNull(),
+  model: text("model"),
+  anchors: text("anchors").notNull(),
+  updatedAt: integer("updated_at").notNull(),
+});

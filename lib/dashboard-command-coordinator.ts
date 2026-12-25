@@ -9,7 +9,7 @@ function readRecord(): CommandRecord | null {
   const raw = localStorage.getItem(key);
   if (!raw) return null;
   const value:unknown = JSON.parse(raw);
-  if (!value || typeof value !== 'object' || !('token' in value) || typeof value.token !== 'string' || !('detached' in value) || typeof value.detached !== 'boolean' || !('state' in value) || (value.state !== 'pending' && value.state !== 'uncertain') || ('entity' in value && (typeof value.entity !== 'string' || !/^light\.[a-z0-9_]+$/.test(value.entity)))) throw new Error('Invalid command state');
+  if (!value || typeof value !== 'object' || !('token' in value) || typeof value.token !== 'string' || !('detached' in value) || typeof value.detached !== 'boolean' || !('state' in value) || (value.state !== 'pending' && value.state !== 'uncertain') || ('entity' in value && (typeof value.entity !== 'string' || !/^(light|switch)\.[a-z0-9_]+$/.test(value.entity)))) throw new Error('Invalid command state');
   return value as CommandRecord;
 }
 function writeRecord(record:CommandRecord | null) {
@@ -28,7 +28,7 @@ export function detachCommand(token:string):void {
   try { const record=readRecord();if(record?.token === token && record.state === 'pending') writeRecord({...record,detached:true}); } catch { /* Leave any surviving record in place. */ }
 }
 export async function executeCommand<T>(token:string, operation:()=>Promise<T>, entity?:string):Promise<T> {
-  if (entity !== undefined && !/^light\.[a-z0-9_]+$/.test(entity)) throw new Error('Invalid entity');
+  if (entity !== undefined && !/^(light|switch)\.[a-z0-9_]+$/.test(entity)) throw new Error('Invalid entity');
   if (!navigator.locks) throw new CommandBusyError('Command lock unavailable');
   return navigator.locks.request(lockName,{ifAvailable:true},async lock => {
     if (!lock || readRecord()) throw new CommandBusyError('A command needs reconciliation');

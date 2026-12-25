@@ -19,15 +19,15 @@ try {
    if (url.pathname === '/app.js') return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
    return route.fulfill({status:503,json:{}});
  });
- const page=await context.newPage(); const requestBodies=[], requestUrls=[]; page.on('request', request => { requestUrls.push(request.url()); const body=request.postDataBuffer(); if (body) requestBodies.push(body); });
+ const page=await context.newPage(); const requestBodies=[], requestUrls=[]; page.on('request', request => { requestUrls.push(request.url()); const body=request.postDataBuffer(); if (body) requestBodies.push({url:request.url(),body}); });
  await page.goto('http://localhost'); await page.locator('.app-shell').waitFor();
  await page.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();
  assert.equal(await page.locator('.dashboard3d input[type=file]').count(), 0, 'model import belongs in settings only');
 
  await page.getByRole('button',{name:'Zu den Einstellungen'}).click({timeout:5000});
  await page.getByLabel('3D-Modell auswählen').waitFor({timeout:5000});
- await page.getByText('nur in diesem Browser',{exact:false}).waitFor({timeout:5000});
- await page.getByText('nicht hochgeladen',{exact:false}).waitFor({timeout:5000});
+ await page.getByText('privaten Nuzzle-Datenbank',{exact:false}).waitFor({timeout:5000});
+ await page.getByText('Kopie bleibt auf dem Gerät',{exact:false}).waitFor({timeout:5000});
  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'settings fit mobile viewport');
  if (process.env.MODEL_TEST_SCREENSHOTS) await page.locator('.model-settings').screenshot({path: process.env.MODEL_TEST_SCREENSHOTS + '/model-settings.png'});
  assert.equal(await page.locator('input[type=file][aria-label="3D-Modell auswählen"]').count(),1);
@@ -101,7 +101,7 @@ try {
  await page.getByText('Modell geladen').waitFor({timeout:15000});
  console.log('PASS other-tab replacement refreshes active viewer');
  await page.getByRole('button',{name:'3D-Modell verwalten'}).click();
- await page.evaluate(() => { const original = File.prototype.arrayBuffer; window.releasePending = null; File.prototype.arrayBuffer = function() { if (this.name !== 'pending.glb') return original.call(this); return new Promise(resolve => { window.releasePending = () => resolve(original.call(this)); }); }; });
+ await page.evaluate(() => { const original = File.prototype.arrayBuffer; window.releasePending = null; File.prototype.arrayBuffer = function() { if (this.name !== 'pending.glb' || window.releasePending) return original.call(this); return new Promise(resolve => { window.releasePending = () => resolve(original.call(this)); }); }; });
  await page.getByLabel('3D-Modell auswählen').setInputFiles({name:'pending.glb',mimeType:'model/gltf-binary',buffer:glb});
  await page.waitForFunction(() => window.releasePending !== null);
  await page.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();
@@ -139,7 +139,7 @@ try {
  await page.getByLabel('3D-Modell auswählen').setInputFiles({name:'synthetic.glb',mimeType:'model/gltf-binary',buffer:glb});
  await page.getByText('synthetic.glb',{exact:false}).waitFor();
  console.log('PASS delayed deletion updates viewer after navigation');
- await page.evaluate(() => { const original = File.prototype.arrayBuffer; window.releaseRace = null; File.prototype.arrayBuffer = function() { if (this.name !== 'race.glb') return original.call(this); return new Promise(resolve => { window.releaseRace = () => resolve(original.call(this)); }); }; });
+ await page.evaluate(() => { const original = File.prototype.arrayBuffer; window.releaseRace = null; File.prototype.arrayBuffer = function() { if (this.name !== 'race.glb' || window.releaseRace) return original.call(this); return new Promise(resolve => { window.releaseRace = () => resolve(original.call(this)); }); }; });
  await page.getByLabel('3D-Modell auswählen').setInputFiles({name:'race.glb',mimeType:'model/gltf-binary',buffer:glb});
  await page.waitForFunction(() => window.releaseRace !== null);
  const concurrent = await context.newPage(); await concurrent.goto('http://localhost'); await concurrent.locator('.app-shell').waitFor();
@@ -267,7 +267,7 @@ try {
  await page.getByText('replacement.glb',{exact:false}).waitFor();
  await page.getByRole('button',{name:'Modell löschen'}).click();
  await page.getByText('Kein Modell gespeichert',{exact:false}).waitFor();
- await page.evaluate(() => { const original = File.prototype.arrayBuffer; window.releaseRace = null; File.prototype.arrayBuffer = function() { if (this.name !== 'race.glb') return original.call(this); return new Promise(resolve => { window.releaseRace = () => resolve(original.call(this)); }); }; });
+ await page.evaluate(() => { const original = File.prototype.arrayBuffer; window.releaseRace = null; File.prototype.arrayBuffer = function() { if (this.name !== 'race.glb' || window.releaseRace) return original.call(this); return new Promise(resolve => { window.releaseRace = () => resolve(original.call(this)); }); }; });
  await page.getByLabel('3D-Modell auswählen').setInputFiles({name:'race.glb',mimeType:'model/gltf-binary',buffer:glb});
  await page.waitForFunction(() => window.releaseRace !== null);
  const aba=await context.newPage(); await aba.goto('http://localhost'); await aba.locator('.app-shell').waitFor();
@@ -288,7 +288,7 @@ try {
  await page.locator('.app-shell').waitFor();
  await page.locator('.bottom-nav-scroll button').filter({hasText:'3D'}).click();
  await page.getByRole('button',{name:'Zu den Einstellungen'}).waitFor();
- assert.equal(requestBodies.some(body => body.includes(glb)), false, 'model bytes are never sent in requests');
+ assert.equal(requestBodies.some(({url}) => new URL(url).origin !== 'http://localhost'), false, 'request bodies stay in the own application');
  assert.ok(haRequests > 0, 'dashboard reads Home Assistant while visible');
  console.log('PASS replace and delete persist');
  await context.close();
