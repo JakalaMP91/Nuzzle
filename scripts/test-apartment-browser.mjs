@@ -19,7 +19,7 @@ const own = { title: 'Eigene Liste', type: 'music', id: 'library://playlist/1', 
 const coffee = { mode: 'Standby', profile: 'Klassik', status: 'Idle' }; let brew = [], brewError = null;
 const coffeeStates = () => [{ entity_id: 'sensor.k_mode', state: coffee.mode }, { entity_id: 'sensor.k_selected_profile', state: coffee.profile }, { entity_id: 'sensor.k_status', state: coffee.status }, { entity_id: 'sensor.k_current', state: '93' }, { entity_id: 'sensor.k_target', state: coffee.mode === 'Standby' ? '0' : '93' }, { entity_id: 'select.k_mode', state: coffee.mode, controllable: true, options: ['Standby', 'Brew', 'Steam', 'Hot Water', 'Grind'] }, { entity_id: 'select.k_profile', state: coffee.profile, controllable: true, options: ['Klassik', 'Turbo', '[Utility] Descale'] }, { entity_id: 'button.k_start_brew', state: 'unknown', controllable: true }, { entity_id: 'button.k_stop_brew', state: 'unknown', controllable: true }];
 let commands = [], failOn = null;
-const robo = { state: 'docked', controllable: true, fan: { value: 'balanced', options: ['balanced', 'max', 'off'] }, water: { value: 'medium', options: ['off', 'medium'] }, route: { value: null, options: [] }, map: '1', values: { battery: '90', status: 'charging_complete' }, queue: { jobs: [], hold: null } }, home = [.4, .4]; let roboAt = home, sweeps = [];
+const robo = { state: 'docked', controllable: true, mode: { value: 'custom', options: ['vacuum', 'vac_and_mop', 'mop', 'custom'] }, fan: { value: 'balanced', options: ['balanced', 'max', 'off'] }, water: { value: 'medium', options: ['off', 'medium'] }, route: { value: null, options: [] }, map: '1', values: { battery: '90', status: 'charging_complete' }, queue: { jobs: [], hold: null } }, home = [.4, .4]; let roboAt = home, sweeps = [], asked = 0;
 const shots = process.env.APARTMENT_TEST_SCREENSHOTS; if (shots) mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch(browserLaunchOptions());
 
@@ -49,6 +49,7 @@ async function device(viewport) {
     if (url.pathname === '/api/home-assistant/vacuum') {
       const part = url.searchParams.get('part');
       if (part === 'map') return route.fulfill({ contentType: 'image/png', body: syntheticRobotMap(roboAt) });
+      if (part === 'position') asked++;
       if (part === 'position') return route.fulfill({ json: { x: 20000 + Math.round(roboAt[0] * 1000), y: 30000 - Math.round(roboAt[1] * 1000) } });
       if (part === 'rooms') return route.fulfill({ json: { rooms: [{ id: 16, name: 'Raum links' }], routines: [{ id: 0, name: 'Abends' }] } });
       if (request.method() === 'GET') return route.fulfill({ json: robo });
@@ -172,7 +173,8 @@ try {
   await page.getByRole('button', { name: 'Zur Übersicht' }).click(); await phone.chip('Raum rechts').locator('button').first().click();
   await page.getByText('In der Roborock-App heißt kein Raum', { exact: false }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Raum reinigen' }).isDisabled(), true, 'a room unknown to the robot cannot be started');
   await page.getByRole('button', { name: 'Zur Übersicht' }).click(); await phone.chip('Raum links').locator('button').first().click();
-  const tidy = page.locator('.home3d-robot').filter({ hasText: 'Raum links reinigen' }); await tidy.getByRole('button', { name: /Optionen/ }).click(); await tidy.getByRole('button', { name: 'Saugen' }).click(); await tidy.getByRole('button', { name: 'Raum reinigen' }).click();
+  const tidy = page.locator('.home3d-robot').filter({ hasText: 'Raum links reinigen' }); await tidy.getByRole('button', { name: /Optionen/ }).click(); assert.equal(await tidy.getByRole('button', { name: 'Je Raum' }).getAttribute('aria-pressed'), 'true', 'settings from the Roborock app stay the default'); await tidy.getByRole('button', { name: 'Saugen' }).click();
+  const anchor = await page.evaluate(() => JSON.parse(localStorage.getItem('nuzzle-robot-anchor'))); assert.ok(Math.abs(anchor.x + 20) < .15 && Math.abs(anchor.z - 30) < .15, `station ties robot and model together: ${JSON.stringify(anchor)}`); await tidy.getByRole('button', { name: 'Raum reinigen' }).click();
   const robot = page.locator('.home3d-robot').filter({ hasText: 'Testroboter' }); await tidy.getByRole('button', { name: 'Danach Raum links reinigen' }).click(); await robot.getByText('Raum links: saugen', { exact: true }).waitFor(); if (shots) await page.screenshot({ path: `${shots}/phone-queue.png` });
   assert.deepEqual(sweeps.pop(), { action: 'queue', label: 'Raum links: saugen', job: { action: 'rooms', rooms: [16], mode: 'vacuum', repeat: 1 } }); await robot.getByRole('button', { name: /aus der Warteschlange/ }).click(); await robot.locator('.home3d-queue').waitFor({ state: 'detached' }); sweeps.pop();
   await robot.getByRole('button', { name: 'Pause' }).click(); await robot.getByRole('button', { name: 'Fortsetzen' }).waitFor(); await robot.getByRole('button', { name: 'Beenden' }).click();
@@ -182,7 +184,7 @@ try {
   if (shots) await page.screenshot({ path: `${shots}/phone-zone.png` }); const size = (await page.locator('.home3d-zone p').first().innerText()).match(/([\d,]+) × ([\d,]+) m/).slice(1).map(value => Number(value.replace(',', '.')));
   await go.click(); await page.locator('.home3d-zone').waitFor({ state: 'detached' }); const { zone, ...rest } = sweeps.at(-1); assert.deepEqual(rest, { action: 'zone', mode: 'vacuum', repeat: 1 });
   assert.ok(Math.abs((zone.x2 - zone.x1) / 1000 - size[0]) < .15 && Math.abs((zone.y2 - zone.y1) / 1000 - size[1]) < .15, 'the area reaches the robot in its own size'); assert.ok(zone.x1 > 19900 && zone.x2 < 26100 && zone.y1 > 25900 && zone.y2 < 30100, 'the area lies inside the home');
-  await page.locator('.home3d-activity button').filter({ hasText: 'Testroboter' }).waitFor(); if (shots) await page.screenshot({ path: `${shots}/phone-robot.png` }); robo.state = 'docked'; roboAt = home;
+  await page.locator('.home3d-activity button').filter({ hasText: 'Testroboter' }).waitFor(); asked = 0; roboAt = [2.4, 3.2]; await page.waitForTimeout(5500); assert.ok(asked >= 1 && asked <= 3, `position is followed between two maps, but gently: ${asked}`); if (shots) await page.screenshot({ path: `${shots}/phone-robot.png` }); robo.state = 'docked'; roboAt = home;
   console.log('PASS robot: room, queue, pause, return, unknown room and drawn area');
 
   lights['light.a'] = { state: 'off', can_dim: true }; lights['light.b'] = { state: 'off', can_dim: true }; failOn = 'light.a'; commands = [];

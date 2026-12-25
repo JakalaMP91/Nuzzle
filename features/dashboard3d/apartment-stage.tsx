@@ -64,7 +64,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
     return { ...lamp, label: anchor?.name ?? lamp.name, entity: anchor?.entity_id ?? null, link: anchor?.link, on: state?.state === 'on', known, switchable: known && state?.controllable === true && !blocked, brightness: state?.brightness, canDim: state?.can_dim === true, busy: !!anchor && pending.includes(anchor.entity_id) };
   }), [info, anchors, states, pending, blocked]);
   const station = info.devices?.find(device => device.kind === 'vacuum') ?? null, robot = useRobot(info, station?.position ?? null);
-  const robotState = robot?.state ?? null, picture = robot?.picture ?? null, robotAt = picture?.at ?? null;
+  const robotState = robot?.state ?? null, picture = robot?.picture ?? null, live = robot?.live ?? null, robotAt = live ?? picture?.at ?? null;
   const devices = useMemo<DeviceView[]>(() => (info.devices ?? []).map(device => device.kind === 'vacuum' ? { ...device, position: [device.position[0] + .2, .76, device.position[2] - .1] as DeviceView['position'], status: robotStatus(robotState) } : { ...device, status: deviceStatus(device, states) }), [info, states, robotState]);
   const cleaner = devices.find(device => device.kind === 'vacuum') ?? null;
   const player = (device: DeviceView) => states?.find(item => item.entity_id === device.entities.player);
@@ -148,9 +148,9 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
   useEffect(() => { engine.current?.refresh(); }, [devices]);
   useEffect(() => { engine.current?.setMood(light); }, [light]);
   const running = robotBusy(robotState) || robotState?.state === 'paused', dockAt = station?.position, stillDocked = robotState?.state === 'docked';
-  useEffect(() => { if (phase === 'ready') engine.current?.setRobot(stillDocked && dockAt ? { x: dockAt[0], z: dockAt[2] } : robotAt, running, picture ? from => robotWay(picture.image, picture.fit, from, stillDocked && dockAt ? { x: dockAt[0], z: dockAt[2] } : robotAt ?? from) : undefined); }, [phase, picture, robotAt, running, stillDocked, dockAt]);
+  useEffect(() => { if (phase === 'ready') engine.current?.setRobot(stillDocked && dockAt ? { x: dockAt[0], z: dockAt[2] } : robotAt, running, picture && !live ? from => robotWay(picture.image, picture.fit, from, stillDocked && dockAt ? { x: dockAt[0], z: dockAt[2] } : robotAt ?? from) : undefined, !!live); }, [phase, picture, live, robotAt, running, stillDocked, dockAt]);
   // The path belongs to the current run; afterwards it only appears together with the map.
-  useEffect(() => { if (phase === 'ready') engine.current?.setTrail(picture && (running || robotMap) ? { canvas: trailCanvas(picture, robotMap), fit: picture.fit, whole: robotMap } : null); }, [phase, picture, running, robotMap]);
+  useEffect(() => { if (phase === 'ready') engine.current?.setTrail(picture && (running || robotMap) ? { canvas: trailCanvas(picture, robotMap), fit: picture.fit, whole: robotMap, at: picture.at } : null); }, [phase, picture, running, robotMap]);
   function open(id: string | null) { stopDrawing(); setSplit([]); setAim(null); setFocus(id); }
   function stopDrawing() { if (!zone) return; engine.current?.draw(null); setZone(null); }
   function draw(target: string | null) { engine.current?.draw(rect => setZone(value => value && { ...value, rect })); setZone({ room: target, rect: null }); setFocus(target); }

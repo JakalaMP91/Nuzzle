@@ -2,14 +2,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SceneInfo } from '@/lib/dashboard-scene';
 import type { VacuumPlace, VacuumState } from '@/lib/home-assistant-vacuum';
-import { fitRobotMap, paintRobotMap, readRobotMap, toModel, zoneForRobot, type MapFit, type Pixels, type Point, type Rect } from '@/lib/robot-map';
+import { anchorRobot, fitRobotMap, paintRobotMap, placeRobot, readRobotMap, toModel, zoneForRobot, type MapFit, type Pixels, type Point, type Rect, type RobotAnchor } from '@/lib/robot-map';
 import { robotBusy, type RobotCommand, type RobotMode } from '@/lib/robot-status';
 
 const address = '/api/home-assistant/vacuum';
 const unclear = 'Nicht bestätigt; möglicherweise ausgeführt. Bitte am Roboter prüfen.';
 export type RobotPicture = { image: Pixels; fit: MapFit; robot: Point | null; at: { x: number; z: number } | null };
 export type RobotControl = {
-  state: VacuumState | null; place: VacuumPlace | null; picture: RobotPicture | null; mapProblem: string | null; busy: string | null; error: string;
+  state: VacuumState | null; place: VacuumPlace | null; picture: RobotPicture | null; mapProblem: string | null; live: { x: number; z: number } | null; busy: string | null; error: string;
   mode: RobotMode; setMode: (mode: RobotMode) => void; twice: boolean; setTwice: (twice: boolean) => void;
   run: (command: RobotCommand) => Promise<boolean>; cleanZone: (rect: Rect) => Promise<boolean>;
 };
@@ -19,6 +19,11 @@ async function ask<T>(part?: string): Promise<T> {
   if (!response.ok) throw new Error((await response.json().catch(() => null) as { error?: string } | null)?.error ?? 'Der Saugroboter ist nicht erreichbar.');
   return await response.json() as T;
 }
+// The anchor outlives a visit, so the robot can be followed even when the app is opened in the middle of a run.
+const anchorKey = 'nuzzle-robot-anchor';
+const recallAnchor = (rooms: string): RobotAnchor | null => { try { const saved = JSON.parse(localStorage.getItem(anchorKey) ?? 'null'); return saved?.rooms === rooms && [saved.angle, saved.x, saved.z].every(Number.isFinite) ? { angle: saved.angle, x: saved.x, z: saved.z } : null; } catch { return null; } };
+const keepAnchor = (rooms: string, anchor: RobotAnchor) => { try { localStorage.setItem(anchorKey, JSON.stringify({ rooms, ...anchor })); } catch { /* Then it is learned again next time. */ } };
+
 async function loadPicture(info: SceneInfo, dock: readonly number[], docked: boolean): Promise<RobotPicture | string> {
   const response = await fetch(`${address}?part=map`, { cache: 'no-store', signal: AbortSignal.timeout(25000) });
   if (!response.ok) return 'Die Karte des Roboters ist nicht erreichbar.';
@@ -34,10 +39,12 @@ async function loadPicture(info: SceneInfo, dock: readonly number[], docked: boo
 export function useRobot(info: SceneInfo, dock: readonly number[] | null): RobotControl | null {
   const [state, setState] = useState<VacuumState | null>(null), [place, setPlace] = useState<VacuumPlace | null>(null);
   const [picture, setPicture] = useState<RobotPicture | null>(null), [mapProblem, setMapProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState(''), [mode, setMode] = useState<RobotMode>('both'), [twice, setTwice] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState(''), [chosen, setMode] = useState<RobotMode | null>(null), [twice, setTwice] = useState(false);
   const [turn, setTurn] = useState(0), working = useRef(false), mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const enabled = dock !== null, active = robotBusy(state);
+  const mode: RobotMode = chosen ?? (state?.mode?.options.includes('custom') ? 'custom' : 'both');
+  const [live, setLive] = useState<{ x: number; z: number } | null>(null), rooms = useMemo(() => JSON.stringify(info.rooms.map(room => room.rect)), [info]), anchor = useRef<RobotAnchor | null>(null), learned = useRef(false);
 
   useEffect(() => {
     if (!enabled) return;
@@ -60,6 +67,36 @@ export function useRobot(info: SceneInfo, dock: readonly number[] | null): Robot
     loadPicture(info, dock, docked).then(result => { if (!live) return; if (typeof result === 'string') { setPicture(null); setMapProblem(result); } else { setPicture(result); setMapProblem(null); } }).catch(() => { if (live) setMapProblem('Die Karte des Roboters ließ sich nicht lesen.'); });
     return () => { live = false; };
   }, [info, dock, stamp, docked]);
+
+  // Standing in its station the robot ties its own coordinates to the model, once per visit.
+  useEffect(() => {
+    if (!docked || !dock || !picture?.robot || !picture.at || learned.current) return;
+    // The picture may still be from before the return; position and picture must show the same place.
+    if (Math.hypot(picture.at.x - dock[0], picture.at.z - dock[2]) > .5) return;
+    learned.current = true; const { fit, robot } = picture;
+    ask<Point>('position').then(position => { anchor.current = anchorRobot(fit, robot, position); keepAnchor(rooms, anchor.current); }).catch(() => { /* The map alone still shows the robot, only later. */ });
+  }, [docked, dock, picture, rooms]);
+  // Home Assistant redraws the map only every 30 to 45 seconds; the position alone can be asked for at any time.
+  const moving = state?.state === 'cleaning' || state?.state === 'returning';
+  useEffect(() => {
+    if (!enabled || !moving) return;
+    let on = true, failed = 0, timer: ReturnType<typeof setTimeout> | undefined;
+    const follow = async () => {
+      clearTimeout(timer); if (document.hidden || !on) return;
+      anchor.current ??= recallAnchor(rooms); if (!anchor.current) return;
+      try {
+        const place = placeRobot(anchor.current, await ask<Point>('position')); failed = 0;
+        const inside = info.rooms.some(({ rect: [x0, z0, x1, z1] }) => place.x > x0 - .6 && place.x < x1 + .6 && place.z > z0 - .6 && place.z < z1 + .6);
+        if (!inside) { anchor.current = null; localStorage.removeItem(anchorKey); if (on) setLive(null); return; }
+        if (on) setLive(place);
+      } catch { failed++; }
+      // Two failures in a row: leave the cloud alone and fall back to the map.
+      if (failed > 1 && on) setLive(null);
+      if (on) { clearTimeout(timer); timer = setTimeout(follow, failed ? failed > 1 ? 120000 : 20000 : 4000); }
+    };
+    document.addEventListener('visibilitychange', follow); void follow();
+    return () => { on = false; clearTimeout(timer); document.removeEventListener('visibilitychange', follow); setLive(null); };
+  }, [enabled, moving, rooms, info]);
 
   const send = useCallback(async (command: RobotCommand): Promise<string | null> => {
     try {
@@ -92,7 +129,7 @@ export function useRobot(info: SceneInfo, dock: readonly number[] | null): Robot
       return await send({ action: 'zone', zone: zoneForRobot(rect, fresh.fit, fresh.robot, position), mode, repeat: twice ? 2 : 1 });
     } catch (problem) { return `${problem instanceof Error && problem.message ? problem.message : 'Der Saugroboter ist nicht erreichbar.'} Es wurde nichts gestartet.`; }
   }), [perform, send, info, dock, mode, twice]);
-  return useMemo(() => enabled ? { state, place, picture, mapProblem, busy, error, mode, setMode, twice, setTwice, run, cleanZone } : null, [enabled, state, place, picture, mapProblem, busy, error, mode, twice, run, cleanZone]);
+  return useMemo(() => enabled ? { state, place, picture, mapProblem, live, busy, error, mode, setMode, twice, setTwice, run, cleanZone } : null, [enabled, state, place, picture, mapProblem, live, busy, error, mode, twice, run, cleanZone]);
 }
 
 export function trailCanvas(picture: RobotPicture, whole: boolean): HTMLCanvasElement {

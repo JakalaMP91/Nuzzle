@@ -1,7 +1,7 @@
 import type { DeviceStatus } from './dashboard-devices.ts';
 import type { VacuumState } from './home-assistant-vacuum.ts';
 
-export type RobotMode = 'both' | 'vacuum' | 'mop';
+export type RobotMode = 'both' | 'vacuum' | 'mop' | 'custom';
 export type RobotCommand = { action: 'start'; mode?: RobotMode } | { action: 'rooms'; rooms: number[]; mode?: RobotMode; repeat?: number } | { action: 'zone'; zone: { x1: number; y1: number; x2: number; y2: number }; mode?: RobotMode; repeat?: number } | { action: 'routine'; routine: number } | { action: 'fan' | 'water' | 'route'; value: string } | { action: 'pause' | 'resume' | 'dock' | 'stop' | 'locate' | 'continue_queue' } | { action: 'unqueue'; id: string } | { action: 'queue'; label: string; job: { action: 'start'; mode?: RobotMode } | { action: 'rooms'; rooms: number[]; mode?: RobotMode; repeat?: number } };
 
 const states: Record<string, string> = { cleaning: 'Reinigt', docked: 'In der Station', returning: 'Fährt zur Station', paused: 'Pausiert', idle: 'Wartet', error: 'Störung' };

@@ -53,6 +53,15 @@ export function toPixel(fit: Pick<MapFit, 'angle' | 'x' | 'z'>, x: number, z: nu
   return { x: dx * c + dz * s, y: dz * c - dx * s };
 }
 
+/** Place in the model for a position in the robot's own millimetres, learned once from a robot standing still. */
+export type RobotAnchor = { angle: number; x: number; z: number };
+export function anchorRobot(fit: MapFit, robotPixel: Point, position: Point): RobotAnchor {
+  // Pixels run down, millimetres run up; 12.5 mm to a pixel.
+  const zero = toModel(fit, { x: robotPixel.x - position.x / (metersPerPixel * 1000), y: robotPixel.y + position.y / (metersPerPixel * 1000) });
+  return { angle: fit.angle, x: zero.x, z: zero.z };
+}
+export const placeRobot = (anchor: RobotAnchor, position: Point) => toModel(anchor, { x: position.x / (metersPerPixel * 1000), y: -position.y / (metersPerPixel * 1000) });
+
 /** Way along the drawn path between two places in the model; a straight line where the path does not connect them. */
 export function robotWay(image: Pixels, fit: MapFit, from: { x: number; z: number }, to: { x: number; z: number }): { x: number; z: number }[] {
   const wide = Math.ceil(image.width / cell), high = Math.ceil(image.height / cell), start = toPixel(fit, from.x, from.z), end = toPixel(fit, to.x, to.z), straight = [from, to];

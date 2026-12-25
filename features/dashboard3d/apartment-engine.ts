@@ -106,6 +106,14 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
     for (const seen of [true, false]) { const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: seen ? .95 : .3, depthTest: seen, depthWrite: false, toneMapped: false })); mesh.renderOrder = seen ? 11 : 10; mesh.frustumCulled = false; group.add(mesh); }
     group.visible = !!trail; scene.add(group); wake = { group, geometry };
   }
+  // Followed live the robot is ahead of the drawn map; the stretch since then is kept here.
+  let track: Place[] = [], tracking = false;
+  function growTrack() {
+    const {x, z} = robotBody.position, last = track[track.length - 1];
+    if (last && Math.hypot(x - last.x, z - last.z) < .05) return;
+    track.push({ x, z }); if (track.length > 2000) track.shift();
+    layWake(track); wake?.geometry.setDrawRange(0, Infinity);
+  }
   function moveRobot(now: number) {
     if (!drive) return false;
     const {way, along, start, duration} = drive, done = Math.min(1, Math.max(0, (now - start) / duration)), at = done * along[along.length - 1];
@@ -114,8 +122,8 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
     robotBody.position.set(a.x + (b.x - a.x) * t, 0, a.z + (b.z - a.z) * t);
     const dx = ahead.x - robotBody.position.x, dz = ahead.z - robotBody.position.z;
     if (Math.hypot(dx, dz) > .02) robotBody.rotation.y += angleDelta(robotBody.rotation.y, Math.atan2(-dz, dx)) * .2;
-    robotBrush.rotation.y = now / 160; wake?.geometry.setDrawRange(0, (i - 1) * 6);
-    if (done === 1) { robotBody.position.copy(robotGoal); wake?.geometry.setDrawRange(0, Infinity); drive = null; }
+    robotBrush.rotation.y = now / 160; if (tracking) growTrack(); else wake?.geometry.setDrawRange(0, (i - 1) * 6);
+    if (done === 1) { robotBody.position.copy(robotGoal); if (!tracking) wake?.geometry.setDrawRange(0, Infinity); drive = null; }
     return true;
   }
   let trail: { group: THREE.Group; texture: THREE.Texture } | null = null;
@@ -275,24 +283,31 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
     zoom(factor: number) { const view = flight?.to ?? currentView(); fly({...view, radius: THREE.MathUtils.clamp(view.radius * factor, controls.minDistance, controls.maxDistance)}, 180); moved = true; onMoved(true); },
     refresh() { dirty = true; invalidate(); },
     /** way leads from the present place of the robot to the new one */
-    setRobot(at: Place | null, active: boolean, way?: (from: Place) => Place[]) {
+    setRobot(at: Place | null, active: boolean, way?: (from: Place) => Place[], live = false) {
       const now = performance.now(); robotBody.visible = !!at; robotRing.visible = active;
+      if (live !== tracking) { tracking = live; track = []; clearWake(); }
       if (!at) { drive = null; robotPlaced = false; clearWake(); }
       else if (!robotPlaced || reducedMotion) { drive = null; clearWake(); robotGoal.set(at.x, 0, at.z); robotBody.position.copy(robotGoal); robotPlaced = true; robotAsked = now; }
       else if (Math.hypot(at.x - robotGoal.x, at.z - robotGoal.z) > .02) {
         const from = { x: robotBody.position.x, z: robotBody.position.z }, route = way?.(from) ?? [from, at], along = [0];
         for (let i = 1; i < route.length; i++) along.push(along[i - 1] + Math.hypot(route[i].x - route[i - 1].x, route[i].z - route[i - 1].z));
         const gap = now - robotAsked, length = along[along.length - 1];
-        robotGoal.set(at.x, 0, at.z); robotAsked = now; layWake(route);
-        drive = { way: route, along, start: now, duration: gap > 8000 && gap < 45000 ? gap * 1.05 : Math.min(30000, Math.max(1500, length / .35 * 1000)) };
+        robotGoal.set(at.x, 0, at.z); robotAsked = now; if (!live) layWake(route);
+        drive = { way: route, along, start: now, duration: live ? Math.min(12000, Math.max(3000, gap * 1.1)) : gap > 8000 && gap < 45000 ? gap * 1.05 : Math.min(30000, Math.max(1500, length / .35 * 1000)) };
       }
       dirty = true; invalidate();
     },
-    setTrail(map: { canvas: HTMLCanvasElement; fit: MapFit; whole: boolean } | null) {
+    setTrail(map: { canvas: HTMLCanvasElement; fit: MapFit; whole: boolean; at: Place | null } | null) {
       clearTrail();
+      if (!map) { track = []; if (tracking) clearWake(); }
+      else if (tracking && map.at && track.length) {
+        // The new map already contains the path up to its own robot; only what came after stays.
+        let near = -1, best = .5; track.forEach((point, i) => { const gap = Math.hypot(point.x - map.at!.x, point.z - map.at!.z); if (gap <= best) { best = gap; near = i; } });
+        if (near >= 0) { track = track.slice(near); layWake(track); wake?.geometry.setDrawRange(0, Infinity); }
+      }
       if (wake) wake.group.visible = !!map;
       if (map) {
-        const pen = !map.whole && drive && wake && map.canvas.getContext('2d');
+        const pen = !map.whole && !tracking && drive && wake && map.canvas.getContext('2d');
         if (pen) { pen.globalCompositeOperation = 'destination-out'; pen.lineWidth = 22; pen.lineCap = pen.lineJoin = 'round'; pen.beginPath(); for (const place of drive!.way) { const at = toPixel(map.fit, place.x, place.z); pen.lineTo(at.x, at.y); } pen.stroke(); }
         const texture = new THREE.CanvasTexture(map.canvas), width = map.canvas.width * metersPerPixel, depth = map.canvas.height * metersPerPixel, group = new THREE.Group();
         texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = anisotropy;

@@ -6,19 +6,22 @@ export type VacuumConfig = LightConfig & { HA_VACUUM?: string; DB?: QueueDb };
 type Identity = (request: Request) => Promise<string | null>;
 type Raw = { state: string; attributes: Record<string, unknown> };
 export type VacuumChoice = { value: string | null; options: string[] };
-export type VacuumState = { state: string; controllable: boolean; fan: VacuumChoice; water: VacuumChoice; route: VacuumChoice; map: string | null; values: Record<string, string>; queue: { jobs: { id: string; label: string }[]; hold: string | null } | null };
+export type VacuumState = { state: string; controllable: boolean; mode: VacuumChoice; fan: VacuumChoice; water: VacuumChoice; route: VacuumChoice; map: string | null; values: Record<string, string>; queue: { jobs: { id: string; label: string }[]; hold: string | null } | null };
 export type VacuumReadings = { state: string; status: string | null; running: boolean | null };
 export type VacuumPlace = { rooms: { id: number; name: string }[]; routines: { id: number; name: string }[] };
 
 const headers = { 'Cache-Control': 'no-store' };
 const fail = (status: number, error: string) => Response.json({ error }, { status, headers });
 const sensors = ['battery', 'status', 'error', 'dock_error', 'progress', 'area', 'minutes', 'drying', 'running'];
-const kinds: Record<string, RegExp> = { vacuum: /^vacuum\./, water: /^select\./, route: /^select\./, floor: /^select\./, map: /^image\./, routine: /^button\./, ...Object.fromEntries(sensors.map(role => [role, /^(sensor|binary_sensor)\./])) };
+const kinds: Record<string, RegExp> = { vacuum: /^vacuum\./, mode: /^select\./, water: /^select\./, route: /^select\./, floor: /^select\./, map: /^image\./, routine: /^button\./, ...Object.fromEntries(sensors.map(role => [role, /^(sensor|binary_sensor)\./])) };
 const missing = new Set(['unknown', 'unavailable', '']);
 const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.length > 0 && item.length <= 60).slice(0, 30) : [];
 const starts = ['start', 'rooms', 'zone', 'routine'];
 const simple: Record<string, string> = { pause: 'pause', resume: 'start', dock: 'return_to_base', stop: 'stop', locate: 'locate' };
-const modes = ['both', 'vacuum', 'mop'];
+// "custom" keeps the settings made for each room in the Roborock app.
+const modes = ['both', 'vacuum', 'mop', 'custom'], modeOptions: Record<string, string> = { both: 'vac_and_mop', vacuum: 'vacuum', mop: 'mop', custom: 'custom' };
+// Several open devices share one reading, because every one asks the Roborock cloud.
+const lastPosition = new WeakMap<object, { at: number; x: number; y: number }>();
 
 export function vacuumEntities(config: VacuumConfig): { roles: Record<string, string>; routines: string[] } | null {
   const roles: Record<string, string> = {}, routines: string[] = [];
@@ -67,10 +70,12 @@ export async function handleVacuumRead(request: Request, config: VacuumConfig, i
       return new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
     }
     if (part === 'position') {
-      // Home Assistant asks the Roborock cloud for this, so it is only read before a zone is sent.
+      // Home Assistant asks the Roborock cloud for this, so it is only read before a zone is sent and while the robot is being watched.
       if (!mayControl(config, user, roles.vacuum)) return fail(403, 'Dein Konto darf den Saugroboter nicht steuern.');
+      const known = lastPosition.get(config.HA_VPC); if (known && Date.now() - known.at < 2500) return Response.json({ x: known.x, y: known.y }, { headers });
       const { x, y } = await ask(call, 'get_vacuum_current_position', roles.vacuum);
       if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error();
+      lastPosition.set(config.HA_VPC, { at: Date.now(), x, y });
       return Response.json({ x, y }, { headers });
     }
     if (part === 'rooms') {
@@ -88,7 +93,7 @@ export async function handleVacuumRead(request: Request, config: VacuumConfig, i
     const get = (role: string) => others[listed.findIndex(([name]) => name === role)];
     const values: Record<string, string> = {};
     for (const role of sensors) { const raw = get(role); if (raw && !missing.has(raw.state)) values[role] = raw.state; }
-    return Response.json({ state: robot.state, controllable: mayControl(config, user, roles.vacuum), fan: fanOf(robot), water: choice(get('water')), route: choice(get('route')), map: choice(get('map')).value, values, queue: queue && { jobs: queue.queue.jobs.map(({ id, label }) => ({ id, label })), hold: queue.queue.hold } } satisfies VacuumState, { headers });
+    return Response.json({ state: robot.state, controllable: mayControl(config, user, roles.vacuum), mode: choice(get('mode')), fan: fanOf(robot), water: choice(get('water')), route: choice(get('route')), map: choice(get('map')).value, values, queue: queue && { jobs: queue.queue.jobs.map(({ id, label }) => ({ id, label })), hold: queue.queue.hold } } satisfies VacuumState, { headers });
   } catch { return fail(502, 'Der Saugroboter ist nicht erreichbar.'); }
 }
 
@@ -116,19 +121,26 @@ async function perform(call: Call, { roles, routines }: Known, data: Record<stri
   const service = async (name: string, body: object) => { const response = await call(`/api/services/${name}`, body); if (!response.ok) throw new Error(); };
   const setFan = (speed: string) => service('vacuum/set_fan_speed', { entity_id: entity, fan_speed: speed });
   const setWater = (option: string) => service('select/select_option', { entity_id: roles.water, option });
-  let robot: Raw, water: VacuumChoice = { value: null, options: [] };
+  let robot: Raw, water: VacuumChoice = { value: null, options: [] }, cleaning: VacuumChoice | null = null;
   // Pause, stop and the way home skip these checks: they must work whatever the readings say.
   if (starts.includes(action) || setting) {
     try {
       robot = await read(call, entity);
       if (missing.has(robot.state)) throw new Error();
-      if ('mode' in data && roles.water) water = choice(await read(call, roles.water));
+      if ('mode' in data && roles.mode) cleaning = choice(await read(call, roles.mode));
+      else if ('mode' in data && roles.water) water = choice(await read(call, roles.water));
       if (starts.includes(action) && robot.state === 'cleaning') return nothing(409, 'Der Saugroboter arbeitet gerade. Bitte zuerst beenden.');
       if (starts.includes(action) && robot.state === 'error') return nothing(409, 'Der Saugroboter meldet eine Störung. Bitte zuerst dort nachsehen.');
       if (action === 'fan' && !fanOf(robot).options.includes(value as string)) return nothing(409, 'Diese Stufe gibt es nicht.');
       if ((action === 'water' || action === 'route') && !choice(await read(call, roles[action])).options.includes(value as string)) return nothing(409, 'Diese Stufe gibt es nicht.');
     } catch { return nothing(503, 'Der Saugroboter ist nicht erreichbar. Es wurde nichts ausgelöst.'); }
-    if ('mode' in data) {
+    if ('mode' in data && cleaning) {
+      const wanted = modeOptions[mode as string];
+      if (!cleaning.options.includes(wanted)) return nothing(409, 'Diese Reinigungsart gibt es bei diesem Gerät nicht.');
+      try { if (cleaning.value !== wanted) await service('select/select_option', { entity_id: roles.mode, option: wanted }); }
+      catch { return nothing(502, 'Die Reinigungsart ließ sich nicht einstellen. Es wurde nichts gestartet.'); }
+    } else if ('mode' in data) {
+      if (mode === 'custom') return nothing(409, 'Diese Reinigungsart gibt es bei diesem Gerät nicht.');
       const fan = fanOf(robot), special = ['off', 'custom', 'smart_mode'];
       const pick = (current: VacuumChoice, wanted: string[]) => wanted.find(name => current.options.includes(name));
       const strength = pick(fan, ['balanced', 'standard', 'turbo']), flow = pick(water, ['medium', 'standard', 'moderate', 'low']);

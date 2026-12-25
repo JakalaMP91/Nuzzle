@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Droplets, House, ListPlus, MapPin, Pause, Play, Power, SquareDashed, Volume2, Wind, X, type LucideIcon } from 'lucide-react';
+import { Bot, Droplets, House, ListPlus, MapPin, Pause, Play, Power, SlidersHorizontal, SquareDashed, Volume2, Wind, X, type LucideIcon } from 'lucide-react';
 import type { SceneRoom } from '@/lib/dashboard-scene';
 import type { DeviceStatus } from '@/lib/dashboard-devices';
 import type { VacuumChoice } from '@/lib/home-assistant-vacuum';
@@ -8,12 +8,14 @@ import { levelName, robotBusy, robotRooms, type RobotMode } from '@/lib/robot-st
 import type { Rect } from '@/lib/robot-map';
 import type { RobotControl } from './use-robot';
 
-const modes: [RobotMode, string, LucideIcon][] = [['both', 'Beides', Bot], ['vacuum', 'Saugen', Wind], ['mop', 'Wischen', Droplets]];
+const modes: [RobotMode, string, LucideIcon][] = [['custom', 'Je Raum', SlidersHorizontal], ['both', 'Beides', Bot], ['vacuum', 'Saugen', Wind], ['mop', 'Wischen', Droplets]];
 
 function Choices({ robot, repeat = true }: { robot: RobotControl; repeat?: boolean }) {
   const { state, mode, setMode, twice, setTwice, busy } = robot;
-  const possible = (key: RobotMode) => key === 'both' || (key === 'vacuum' ? state?.water : state?.fan)?.options.includes('off');
+  const listed = state?.mode?.options ?? [], names = { custom: 'custom', both: 'vac_and_mop', vacuum: 'vacuum', mop: 'mop' };
+  const possible = (key: RobotMode) => listed.length ? listed.includes(names[key]) : key === 'custom' ? false : key === 'both' || (key === 'vacuum' ? state?.water : state?.fan)?.options.includes('off');
   return <><div className="home3d-modes" role="group" aria-label="Reinigungsart">{modes.filter(([key]) => possible(key)).map(([key, label, Icon]) => <button key={key} type="button" aria-pressed={mode === key} disabled={!!busy} onClick={() => setMode(key)}><Icon aria-hidden="true" />{label}</button>)}</div>
+    {mode === 'custom' && <p>Saugkraft und Wasser wie in der Roborock-App für jeden Raum eingestellt.</p>}
     {repeat && <label className="home3d-twice"><input type="checkbox" checked={twice} disabled={!!busy} onChange={event => setTwice(event.currentTarget.checked)} />Räume und Bereiche zweimal reinigen</label>}</>;
 }
 
@@ -26,7 +28,7 @@ function Working({ robot }: { robot: RobotControl }) {
   </div>;
 }
 
-const modeName: Record<RobotMode, string> = { both: 'saugen und wischen', vacuum: 'saugen', mop: 'wischen' };
+const modeName: Record<RobotMode, string> = { custom: 'mit App-Einstellungen', both: 'saugen und wischen', vacuum: 'saugen', mop: 'wischen' };
 const jobName = (what: string, robot: RobotControl) => `${what}: ${modeName[robot.mode]}${robot.twice && what !== 'Ganze Wohnung' ? ', zweimal' : ''}`.slice(0, 80);
 
 function Queue({ robot }: { robot: RobotControl }) {
@@ -48,7 +50,7 @@ export function RoomCleaning({ room, robot, status, alone, onDraw }: { room: Sce
   return <li className={`home3d-coffee home3d-robot${active ? ' is-active' : ''}`}>
     <div className="home3d-track">
       <span className={`home3d-icon${active ? ' is-active' : ''}`}><Bot aria-hidden="true" /></span>
-      <div><strong>{room.name} reinigen</strong><small>{busy === 'rooms' ? 'Wird gestartet …' : active && waiting ? 'Kommt danach an die Reihe' : active || status.attention ? status.label : place && !parts.length ? `In der Roborock-App heißt kein Raum „${room.name}“.` : `${modes.find(([key]) => key === mode)![1]}${mode === 'both' ? ': saugen und wischen' : ''}${twice ? ', zweimal' : ''}`}</small></div>
+      <div><strong>{room.name} reinigen</strong><small>{busy === 'rooms' ? 'Wird gestartet …' : active && waiting ? 'Kommt danach an die Reihe' : active || status.attention ? status.label : place && !parts.length ? `In der Roborock-App heißt kein Raum „${room.name}“.` : `${mode === 'custom' ? 'Mit den Einstellungen der Roborock-App' : modes.find(([key]) => key === mode)![1]}${mode === 'both' ? ': saugen und wischen' : ''}${twice ? ', zweimal' : ''}`}</small></div>
       {(!active || queue) && <button type="button" className="home3d-button" aria-expanded={open} aria-label={`Optionen für ${room.name} reinigen`} onClick={() => setOpen(value => !value)}>{open ? 'Weniger' : 'Optionen'}</button>}
     </div>
     {active ? <>{alone && <Working robot={robot} />}{queue && <>{open && <Choices robot={robot} />}<button type="button" className="home3d-stop" disabled={!usable || !parts.length} onClick={() => void robot.run({ action: 'queue', label: jobName(room.name, robot), job: { action: 'rooms', rooms: parts, mode, repeat: twice ? 2 : 1 } })}><ListPlus aria-hidden="true" />Danach {room.name} reinigen</button></>}</> : <>{open && <Choices robot={robot} />}

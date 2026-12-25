@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.38.0
+
+Am 25.12.2026 veröffentlicht.
+
+- Der Saugroboter wird bei geöffneter 3D-Ansicht alle vier Sekunden nach seiner Position gefragt. Die Figur folgt dem Gerät damit deutlich dichter als über die Karte, die nur etwa alle 30 Sekunden neu kommt. Voraussetzung ist, dass die App den Roboter einmal an seiner Station gesehen hat. Bei Störungen fällt die Anzeige auf die Karte zurück.
+- Neue Rolle `mode` in `HA_VACUUM` für die Auswahl der Reinigungsart. Damit gibt es „Je Raum“: Der Roboter reinigt mit den Einstellungen, die in der Roborock-App für jeden Raum hinterlegt sind.
+
 ## 0.37.0
 
 Am 25.12.2026 veröffentlicht.
