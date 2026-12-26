@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.41.0
+
+Am 26.12.2026 veröffentlicht.
+
+- Der Saugroboter wird auf der Ebene der ganzen Wohnung gesteuert: als eigene Kachel neben den Räumen, mit Kurzstatus und Pause. Antippen öffnet Plan, Start, Bereich und Optionen. Räume lassen sich dort auch direkt im 3D-Modell auswählen. Die Kachel in jedem Raum trägt den Namen des Roboters aus dem Modell.
+- Alle Geräte zeigen denselben Reinigungsplan. Der laufende Auftrag ist als gefüllter Rahmen auf dem Boden zu sehen, je nach Auswahl um Räume, um den gezeichneten Bereich oder um die ganze Wohnung. Wartende Aufträge sind nur umrandet und in den Raumschildern nummeriert.
+- Aufträge, die in der Roborock-App oder am Gerät gestartet werden, liefern keinen Plan. Dann bleibt es beim Status des Roboters.
+- Spülmaschinen erscheinen wie Waschmaschine und Trockner mit eigenem Symbol.
+
 ## 0.40.0
 
 Am 25.12.2026 veröffentlicht.

@@ -109,6 +109,8 @@ Während der Fahrt fragt die sichtbare App zusätzlich alle drei Sekunden nach d
 
 Aufträge, die warten, stehen in der einzeiligen D1-Tabelle `robot_queue` mit Revisionszähler. `lib/robot-queue.ts` läuft im Minutentakt des Workers und fragt Home Assistant nur, wenn etwas wartet. Gesendet wird erst, wenn `running` aus ist und der Roboter bereitsteht. Ein Auftrag wird vor dem Senden aus der Liste genommen, damit er nie doppelt startet; läuft er nach sechs Minuten nicht, hält die Liste an. Wird die Reinigung in der Roborock-App oder am Gerät beendet, ist das nicht von einem normalen Ende zu unterscheiden, der nächste Auftrag startet dann.
 
+Im selben Datensatz steht unter `plan`, was zuletzt über Nuzzle oder aus der Warteschlange gestartet wurde: Räume, ganze Wohnung, Routine oder der gezeichnete Bereich in Metern des 3D-Modells (`area`, nur für die Anzeige; der Roboter erhält weiterhin `zone`). `GET /api/home-assistant/vacuum` liefert Plan und wartende Aufträge an alle Geräte. `settlePlan` blendet den Plan aus, sobald der Roboter nach einer gesehenen Fahrt fertig ist oder sechs Minuten lang nicht losfährt; der Minutentakt schreibt das fest. `setPlan` in `apartment-engine.ts` zeichnet die Rahmen auf den Boden.
+
 ## Identität, Import und Push
 
 Cloudflare Access schützt den Worker. `lib/household-auth.ts` prüft zusätzlich das signierte Access-Token und den zugelassenen Nutzer für geschützte APIs. Die Benutzerzuordnung liegt in `lib/household-identity.ts`. Access-Einstellungen und erlaubte Konten nicht aus dem Code ableiten oder verändern, ohne die bestehende Konfiguration zu prüfen.

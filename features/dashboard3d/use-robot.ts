@@ -128,7 +128,7 @@ export function useRobot(info: SceneInfo, dock: readonly number[] | null): Robot
       const [position, fresh] = await Promise.all([ask<Point>('position'), loadPicture(info, dock, now.state === 'docked')]);
       if (typeof fresh === 'string') return `${fresh} Es wurde nichts gestartet.`;
       if (!fresh.robot) return 'Der Roboter ist auf seiner Karte nicht zu sehen. Es wurde nichts gestartet.';
-      return await send({ action: 'zone', zone: zoneForRobot(rect, fresh.fit, fresh.robot, position), mode, repeat: twice ? 2 : 1 });
+      return await send({ action: 'zone', zone: zoneForRobot(rect, fresh.fit, fresh.robot, position), area: rect.map(value => Math.round(value * 1000) / 1000), mode, repeat: twice ? 2 : 1 });
     } catch (problem) { return `${problem instanceof Error && problem.message ? problem.message : 'Der Saugroboter ist nicht erreichbar.'} Es wurde nichts gestartet.`; }
   }), [perform, send, info, dock, mode, twice]);
   return useMemo(() => enabled ? { state, place, picture, mapProblem, live, busy, error, mode, setMode, twice, setTwice, run, cleanZone } : null, [enabled, state, place, picture, mapProblem, live, busy, error, mode, twice, run, cleanZone]);

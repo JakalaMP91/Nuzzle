@@ -5,7 +5,9 @@ import { startCleaning, vacuumReadings, type VacuumConfig, type VacuumReadings }
 export type RobotJob = { action: 'start' | 'rooms'; rooms?: number[]; mode?: string; repeat?: number };
 export type QueuedJob = { id: string; label: string; job: RobotJob };
 /** current: job sent by the app or the queue that has not been seen running (seen = false) or not finished yet */
-export type RobotQueue = { jobs: QueuedJob[]; hold: string | null; current: { label: string; sentAt: number; seen: boolean } | null; since: number };
+/** What the robot is working on, kept so that every device shows the same plan. area: drawn rectangle in metres of the 3D model */
+export type RobotPlan = { action: 'start' | 'rooms' | 'zone' | 'routine'; rooms?: number[]; area?: number[]; routine?: number; mode?: string; repeat?: number };
+export type RobotQueue = { jobs: QueuedJob[]; hold: string | null; current: { label: string; sentAt: number; seen: boolean } | null; since: number; plan?: (RobotPlan & { sentAt: number; seen: boolean }) | null };
 export type QueueDb = Pick<D1Database, 'prepare'>;
 export const queueLimit = 10;
 const startLimit = 6 * 60_000, settle = 60_000;
@@ -33,6 +35,17 @@ export async function changeQueue(db: QueueDb | undefined, change: (queue: Robot
   throw new Error('Queue is busy');
 }
 
+export function planOf(data: Record<string, unknown>, now: number): NonNullable<RobotQueue['plan']> {
+  const { action, rooms, area, routine, mode, repeat } = data as RobotPlan;
+  return { action, ...(rooms && { rooms }), ...(area && { area }), ...(routine !== undefined && { routine }), ...(mode && { mode }), ...(repeat && { repeat }), sentAt: now, seen: false };
+}
+/** Marks the plan as seen running and drops it once the robot is done; returns the same object when nothing changes. */
+export function settlePlan(queue: RobotQueue, { state, running }: Pick<VacuumReadings, 'state' | 'running'>, now: number): RobotQueue {
+  const { plan } = queue; if (!plan) return queue;
+  if (running === true || state === 'cleaning' || state === 'paused') return plan.seen ? queue : { ...queue, plan: { ...plan, seen: true } };
+  return running === false && state !== 'error' && (plan.seen || now - plan.sentAt > startLimit) ? { ...queue, plan: null } : queue;
+}
+
 /** What the schedule does next, given fresh readings. */
 export function nextStep(queue: RobotQueue, robot: VacuumReadings, now: number): 'wait' | 'send' | RobotQueue {
   if (queue.hold || (!queue.jobs.length && !queue.current)) return 'wait';
@@ -49,14 +62,14 @@ export function nextStep(queue: RobotQueue, robot: VacuumReadings, now: number):
 
 export async function runRobotQueue({ db, config, now = Date.now() }: { db?: QueueDb; config: VacuumConfig; now?: number }): Promise<void> {
   const row = await readQueue(db);
-  if (!row || row.queue.hold || (!row.queue.jobs.length && !row.queue.current)) return;
+  if (!row || (!row.queue.plan && (row.queue.hold || (!row.queue.jobs.length && !row.queue.current)))) return;
   const robot = await vacuumReadings(config); if (!robot) return;
-  const step = nextStep(row.queue, robot, now);
-  if (step === 'wait') return;
+  const queue = settlePlan(row.queue, robot, now), step = nextStep(queue, robot, now);
+  if (step === 'wait') { if (queue !== row.queue) await write(db!, row.revision, queue, now); return; }
   if (step !== 'send') { await write(db!, row.revision, step, now); return; }
-  const [first, ...jobs] = row.queue.jobs;
+  const [first, ...jobs] = queue.jobs;
   // Taken off before sending: a job is never sent twice, even when two runs overlap.
-  if (!await write(db!, row.revision, { ...row.queue, jobs, current: { label: first.label, sentAt: now, seen: false } }, now)) return;
+  if (!await write(db!, row.revision, { ...queue, jobs, current: { label: first.label, sentAt: now, seen: false }, plan: planOf(first.job, now) }, now)) return;
   const problem = await startCleaning(config, first.job);
-  if (problem) await changeQueue(db, queue => ({ ...queue, current: null, jobs: problem.untouched ? [first, ...queue.jobs] : queue.jobs, hold: `„${first.label}“: ${problem.error}` }), now);
+  if (problem) await changeQueue(db, queue => ({ ...queue, current: null, plan: problem.untouched ? null : queue.plan, jobs: problem.untouched ? [first, ...queue.jobs] : queue.jobs, hold: `„${first.label}“: ${problem.error}` }), now);
 }

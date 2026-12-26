@@ -1,12 +1,12 @@
 import { controlPermissions, guardControl, readControlBody, trustedHaOrigin, type LightConfig } from './home-assistant-control.ts';
-import { changeQueue, queueLimit, readQueue, type QueueDb, type RobotJob } from './robot-queue.ts';
+import { changeQueue, planOf, queueLimit, readQueue, settlePlan, type QueueDb, type RobotJob, type RobotPlan } from './robot-queue.ts';
 
 /** HA_VACUUM lists role=entity pairs, e.g. "vacuum=vacuum.x,battery=sensor.x_battery,routine=button.x_abends". */
 export type VacuumConfig = LightConfig & { HA_VACUUM?: string; DB?: QueueDb };
 type Identity = (request: Request) => Promise<string | null>;
 type Raw = { state: string; attributes: Record<string, unknown> };
 export type VacuumChoice = { value: string | null; options: string[] };
-export type VacuumState = { state: string; controllable: boolean; mode: VacuumChoice; fan: VacuumChoice; water: VacuumChoice; route: VacuumChoice; map: string | null; values: Record<string, string>; queue: { jobs: { id: string; label: string }[]; hold: string | null } | null };
+export type VacuumState = { state: string; controllable: boolean; mode: VacuumChoice; fan: VacuumChoice; water: VacuumChoice; route: VacuumChoice; map: string | null; values: Record<string, string>; queue: { jobs: { id: string; label: string; job: RobotJob }[]; hold: string | null; plan: RobotPlan | null } | null };
 export type VacuumReadings = { state: string; status: string | null; running: boolean | null };
 export type VacuumPlace = { rooms: { id: number; name: string }[]; routines: { id: number; name: string }[] };
 
@@ -94,7 +94,8 @@ export async function handleVacuumRead(request: Request, config: VacuumConfig, i
     const get = (role: string) => others[listed.findIndex(([name]) => name === role)];
     const values: Record<string, string> = {};
     for (const role of sensors) { const raw = get(role); if (raw && !missing.has(raw.state)) values[role] = raw.state; }
-    return Response.json({ state: robot.state, controllable: mayControl(config, user, roles.vacuum), mode: choice(get('mode')), fan: fanOf(robot), water: choice(get('water')), route: choice(get('route')), map: choice(get('map')).value, values, queue: queue && { jobs: queue.queue.jobs.map(({ id, label }) => ({ id, label })), hold: queue.queue.hold } } satisfies VacuumState, { headers });
+    const plan = queue && settlePlan(queue.queue, { state: robot.state, running: values.running === 'on' ? true : values.running === 'off' ? false : null }, Date.now()).plan;
+    return Response.json({ state: robot.state, controllable: mayControl(config, user, roles.vacuum), mode: choice(get('mode')), fan: fanOf(robot), water: choice(get('water')), route: choice(get('route')), map: choice(get('map')).value, values, queue: queue && { jobs: queue.queue.jobs.map(({ id, label, job }) => ({ id, label, job })), hold: queue.queue.hold, plan: plan ? { action: plan.action, rooms: plan.rooms, area: plan.area, routine: plan.routine, mode: plan.mode, repeat: plan.repeat } : null } } satisfies VacuumState, { headers });
   } catch { return fail(502, 'Der Saugroboter ist nicht erreichbar.'); }
 }
 
@@ -103,14 +104,15 @@ type Problem = { status: number; error: string; untouched: boolean };
 
 function validCommand(data: Record<string, unknown>, { roles, routines }: Known): boolean {
   if (typeof data.action !== 'string') return false;
-  const { action, mode, rooms, zone, repeat, routine, value } = data as Record<string, unknown> & { action: string }, cleaning = ['start', 'rooms', 'zone'].includes(action);
+  const { action, mode, rooms, zone, area, repeat, routine, value } = data as Record<string, unknown> & { action: string }, cleaning = ['start', 'rooms', 'zone'].includes(action);
   const setting = ['fan', 'water', 'route'].includes(action), whole = (n: unknown, low: number, high: number): n is number => Number.isInteger(n) && (n as number) >= low && (n as number) <= high;
   const corners = zone && typeof zone === 'object' ? zone as Record<string, unknown> : null;
-  return !(Object.keys(data).some(key => !['action', 'mode', 'rooms', 'zone', 'repeat', 'routine', 'value'].includes(key)) || !(starts.includes(action) || setting || Object.hasOwn(simple, action)) ||
+  return !(Object.keys(data).some(key => !['action', 'mode', 'rooms', 'zone', 'area', 'repeat', 'routine', 'value'].includes(key)) || !(starts.includes(action) || setting || Object.hasOwn(simple, action)) ||
     ('mode' in data && (!cleaning || !modes.includes(mode as string))) || ('repeat' in data && ((action !== 'rooms' && action !== 'zone') || !whole(repeat, 1, 2))) ||
     ('rooms' in data) !== (action === 'rooms') || ('rooms' in data && (!Array.isArray(rooms) || !rooms.length || rooms.length > 40 || !rooms.every(id => whole(id, 0, 255)) || new Set(rooms).size !== rooms.length)) ||
     ('zone' in data) !== (action === 'zone') || ('zone' in data && (!corners || Object.keys(corners).length !== 4 || !['x1', 'y1', 'x2', 'y2'].every(key => whole(corners[key], 0, 65535)) ||
       !whole((corners.x2 as number) - (corners.x1 as number), 300, 20000) || !whole((corners.y2 as number) - (corners.y1 as number), 300, 20000))) ||
+    ('area' in data && (action !== 'zone' || !Array.isArray(area) || area.length !== 4 || !area.every(n => typeof n === 'number' && Math.abs(n) <= 200) || area[0] >= area[2] || area[1] >= area[3])) ||
     ('routine' in data) !== (action === 'routine') || ('routine' in data && !whole(routine, 0, routines.length - 1)) ||
     ('value' in data) !== setting || (setting && (typeof value !== 'string' || !value || value.length > 60 || (action !== 'fan' && !roles[action]))));
 }
@@ -217,5 +219,8 @@ export async function handleVacuumControl(request: Request, config: VacuumConfig
   if (action === 'dock' || action === 'stop') await changeQueue(config.DB, queue => queue.jobs.length && !queue.hold ? { ...queue, current: null, hold: 'Angehalten, weil die Reinigung beendet wurde.' } : null).catch(() => null);
   if (starts.includes(action)) await changeQueue(config.DB, queue => queue.jobs.length ? { ...queue, current: { label: 'Der letzte Auftrag', sentAt: Date.now(), seen: false } } : null).catch(() => null);
   const problem = await perform(caller(config, guard.origin), known, data);
+  // Kept for the other devices; an unclear start counts, the readings settle it later.
+  if (starts.includes(action) && !problem?.untouched) await changeQueue(config.DB, queue => ({ ...queue, plan: planOf(data, Date.now()) })).catch(() => null);
+  if ((action === 'dock' || action === 'stop') && !problem) await changeQueue(config.DB, queue => queue.plan ? { ...queue, plan: null } : null).catch(() => null);
   return problem ? fail(problem.status, problem.error) : Response.json({ done: true }, { headers });
 }

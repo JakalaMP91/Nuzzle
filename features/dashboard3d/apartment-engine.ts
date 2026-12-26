@@ -129,6 +129,20 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
   let trail: { group: THREE.Group; texture: THREE.Texture } | null = null;
   function clearTrail() { if (!trail) return; scene.remove(trail.group); trail.texture.dispose(); trail.group.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); (object.material as THREE.Material).dispose(); } }); trail = null; }
 
+  // Cleaning plan on the floor: filled where the robot works now, only outlined where it comes later.
+  let plan: THREE.Group | null = null;
+  function clearPlan() { if (!plan) return; scene.remove(plan); plan.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); (object.material as THREE.Material).dispose(); } }); plan = null; }
+  function layPlan(now: Rect[], next: Rect[]) {
+    clearPlan(); if (!now.length && !next.length) return;
+    const group = new THREE.Group();
+    const lay = ([x0, z0, x1, z1]: Rect, opacity: number) => { for (const seen of [true, false]) { const mesh = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x27b3a2, transparent: true, opacity: seen ? opacity : opacity * .3, depthTest: seen, depthWrite: false, toneMapped: false })); mesh.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); mesh.renderOrder = seen ? 9 : 8; group.add(mesh); } };
+    for (const [rects, fill, edge, line] of [[next, .04, .6, .03], [now, .12, .95, .055]] as [Rect[], number, number, number][]) for (const [x0, z0, x1, z1] of rects) {
+      lay([x0, z0, x1, z1], fill);
+      lay([x0, z0, x1, z0 + line], edge); lay([x0, z1 - line, x1, z1], edge); lay([x0, z0 + line, x0 + line, z1 - line], edge); lay([x1 - line, z0 + line, x1, z1 - line], edge);
+    }
+    group.position.y = .04; scene.add(group); plan = group;
+  }
+
   // Rectangle drawn on the floor for the robot.
   const zoneGroup = new THREE.Group(), zoneFill = new THREE.MeshBasicMaterial({ color: 0x4fc4b5, transparent: true, opacity: .3, depthTest: false, toneMapped: false }), zoneEdge = new THREE.MeshBasicMaterial({ color: 0x4fc4b5, transparent: true, depthTest: false, toneMapped: false });
   const flat = (material: THREE.Material, order: number) => { const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material); mesh.renderOrder = order; zoneGroup.add(mesh); return mesh; };
@@ -319,6 +333,7 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
       }
       dirty = true; invalidate();
     },
+    setPlan(now: Rect[], next: Rect[]) { layPlan(now, next); dirty = true; invalidate(); },
     draw(onZone: ((rect: Rect) => void) | null) { drawing = onZone; pull = null; press = null; controls.enabled = !onZone; showZone(null); dirty = true; invalidate(); },
     dispose() {
       disposed = true; cancelAnimationFrame(frame); clearTimeout(robotTimer); clearWake(); observer.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility);

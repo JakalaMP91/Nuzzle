@@ -1,8 +1,9 @@
 import type { DeviceStatus } from './dashboard-devices.ts';
 import type { VacuumState } from './home-assistant-vacuum.ts';
+import type { RobotPlan } from './robot-queue.ts';
 
 export type RobotMode = 'both' | 'vacuum' | 'mop' | 'custom';
-export type RobotCommand = { action: 'start'; mode?: RobotMode } | { action: 'rooms'; rooms: number[]; mode?: RobotMode; repeat?: number } | { action: 'zone'; zone: { x1: number; y1: number; x2: number; y2: number }; mode?: RobotMode; repeat?: number } | { action: 'routine'; routine: number } | { action: 'fan' | 'water' | 'route'; value: string } | { action: 'pause' | 'resume' | 'dock' | 'stop' | 'locate' | 'continue_queue' } | { action: 'unqueue'; id: string } | { action: 'queue'; label: string; job: { action: 'start'; mode?: RobotMode } | { action: 'rooms'; rooms: number[]; mode?: RobotMode; repeat?: number } };
+export type RobotCommand = { action: 'start'; mode?: RobotMode } | { action: 'rooms'; rooms: number[]; mode?: RobotMode; repeat?: number } | { action: 'zone'; zone: { x1: number; y1: number; x2: number; y2: number }; area?: number[]; mode?: RobotMode; repeat?: number } | { action: 'routine'; routine: number } | { action: 'fan' | 'water' | 'route'; value: string } | { action: 'pause' | 'resume' | 'dock' | 'stop' | 'locate' | 'continue_queue' } | { action: 'unqueue'; id: string } | { action: 'queue'; label: string; job: { action: 'start'; mode?: RobotMode } | { action: 'rooms'; rooms: number[]; mode?: RobotMode; repeat?: number } };
 
 const states: Record<string, string> = { cleaning: 'Reinigt', docked: 'In der Station', returning: 'Fährt zur Station', paused: 'Pausiert', idle: 'Wartet', error: 'Störung' };
 // Finer wording of the status sensor, where it says more than the state.
@@ -30,6 +31,21 @@ export function robotStatus(robot: VacuumState | null): DeviceStatus {
   const stale = robotBusy(robot) && /^(charging|charging_complete|charging_problem|emptying_the_bin)$/.test(values.status ?? '');
   const label = state === 'paused' || state === 'error' || stale ? states[state] ?? readable(state) : details[values.status] ?? states[state] ?? readable(state);
   return { known: true, active, attention: state === 'error' || problem.length > 0, label: problem[0] ?? label, details: [...(problem.length ? [label] : []), ...problem.slice(1), ...list], progress: active && share !== null ? Math.max(0, Math.min(100, share)) : null, badge: active && share ? `${Math.round(share)} %` : null };
+}
+
+type Place = { rooms: { id: number; name: string }[]; routines: { id: number; name: string }[] } | null;
+/** What a job covers, in words. */
+export function planName(plan: Pick<RobotPlan, 'action' | 'rooms' | 'routine'>, place: Place): string {
+  if (plan.action === 'start') return 'Ganze Wohnung';
+  if (plan.action === 'zone') return 'Bereich';
+  if (plan.action === 'routine') return place?.routines.find(item => item.id === plan.routine)?.name ?? 'Routine';
+  return [...new Set((plan.rooms ?? []).map(id => place?.rooms.find(room => room.id === id)?.name ?? 'Raum'))].join(', ');
+}
+/** One line for the overview. */
+export function robotLine(status: DeviceStatus, robot: VacuumState | null, place: Place): string {
+  const plan = robot?.queue?.plan, waiting = robot?.queue?.jobs.length ?? 0, power = status.details.find(item => item.startsWith('Akku'));
+  const cleaning = status.active && plan && robot?.state === 'cleaning' && /^Reinigt/.test(status.label);
+  return [cleaning ? `Reinigt ${planName(plan, place)}` : status.label, status.active ? status.badge : status.attention ? null : power, waiting ? `${waiting} ${waiting === 1 ? 'wartet' : 'warten'}` : null].filter(Boolean).join(' · ');
 }
 
 const plain = (name: string) => name.toLowerCase().normalize('NFD').replace(/[^a-z]/g, '');
