@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { ArrowLeft, Bot, ChevronDown, Coffee, Droplets, Lamp, LampCeiling, LampDesk, Lightbulb, LightbulbOff, Link2, Maximize, Moon, MoonStar, Power, RectangleHorizontal, Settings2, Sparkles, Speaker, Star, Sun, SunMoon, Tv, Utensils, WashingMachine, Wind, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Bot, ChevronDown, Cloud, CloudFog, CloudHail, CloudLightning, CloudRain, CloudSnow, CloudSun, Coffee, Droplets, Lamp, LampCeiling, LampDesk, Lightbulb, LightbulbOff, Link2, Maximize, Moon, MoonStar, Power, RectangleHorizontal, Settings2, Sparkles, Speaker, Star, Sun, SunMoon, Tv, Utensils, WashingMachine, Wind, X, type LucideIcon } from 'lucide-react';
 import type { SceneDevice, SceneInfo, SceneLamp, SceneRoom } from '@/lib/dashboard-scene';
 import { daylight } from '@/lib/dashboard-view';
+import { weatherText } from '@/lib/weather';
 import { coffeeControls, degrees, deviceStatus, numeric, type DeviceStatus } from '@/lib/dashboard-devices';
 import { nonOverlappingMarkers } from '@/lib/dashboard-marker-visibility';
 import type { DashboardAnchor } from '@/lib/dashboard-anchors';
@@ -16,6 +17,7 @@ import { robotBusy, robotRooms, robotStatus } from '@/lib/robot-status';
 import type { RobotPlan } from '@/lib/robot-queue';
 import { robotWay, type Rect } from '@/lib/robot-map';
 import type { DashboardState } from '@/lib/dashboard-states';
+import { reveal, useReveal } from './use-reveal';
 import './apartment.css';
 
 export type LampState = DashboardState;
@@ -24,6 +26,7 @@ type DeviceView = SceneDevice & { status: DeviceStatus };
 type Mood = 'auto' | 'day' | 'night';
 const icons: Record<string, LucideIcon> = { bulb: Lightbulb, bar: RectangleHorizontal, tv: Tv, string: Sparkles, pendant: LampCeiling, tube: RectangleHorizontal, mirror: Lightbulb, table: LampDesk, star: Star };
 const deviceIcons: Record<string, LucideIcon> = { washer: WashingMachine, dryer: Wind, dishwasher: Utensils, coffee: Coffee, speaker: Speaker, robot: Bot };
+const weatherIcons: Record<string, LucideIcon> = { 'clear-night': Moon, sunny: Sun, partlycloudy: CloudSun, fog: CloudFog, hail: CloudHail, lightning: CloudLightning, 'lightning-rainy': CloudLightning, pouring: CloudRain, rainy: CloudRain, snowy: CloudSnow, 'snowy-rainy': CloudSnow, windy: Wind, 'windy-variant': Wind };
 const moodKey = 'nuzzle-dashboard-mood', sheetKey = 'nuzzle-dashboard-sheet';
 // Share of the stage covered by the panel on a phone; the stylesheet holds the same standard size.
 const standardSheet = .46, tallSheet = .85, lowSheet = .2;
@@ -49,7 +52,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
   const [moved, setMoved] = useState(false);
   // Linked lamps that are operated one by one until the room is left.
   const [split, setSplit] = useState<string[]>([]);
-  // Speaker whose card is brought into view after tapping it.
+  // Device whose card is brought into view after tapping it.
   const [aim, setAim] = useState<{ id: string } | null>(null);
   const [setup, setSetup] = useState(false);
   // Area drawn for the robot; room is null when it started from the robot itself.
@@ -94,8 +97,8 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
   }
   const player = (device: DeviceView) => states?.find(item => item.entity_id === device.entities.player);
   // Speakers playing the same title in a group count once.
-  const sources = devices.filter(device => { const state = player(device); return device.kind === 'speaker' && state?.state === 'playing' && state.controllable && state.media?.can.includes('queue'); })
-    .map(device => ({ entity: device.entities.player, name: device.name, title: JSON.stringify([player(device)!.media!.title, player(device)!.media!.artist]) })).filter((source, index, all) => all.findIndex(other => other.title === source.title) === index);
+  const sources = devices.filter(device => { const state = player(device); return device.kind === 'speaker' && state?.state === 'playing' && state.controllable && (state.media?.can.includes('queue') || state.media?.can.includes('title')); })
+    .map(device => ({ entity: device.entities.player, name: device.name, playing: player(device)!.media!.title ?? 'Musik', single: !player(device)!.media!.can.includes('queue'), title: JSON.stringify([player(device)!.media!.title, player(device)!.media!.artist]) })).filter((source, index, all) => all.findIndex(other => other.title === source.title) === index);
   // Paused music stays in the overview, so it can be resumed from there.
   const activity = devices.filter(device => device.kind !== 'vacuum' && (device.status.active || device.status.attention || (device.kind === 'speaker' && player(device)?.state === 'paused')));
   const partners = (lamp: LampView) => lamp.link && !split.includes(lamp.link) ? lamps.filter(item => item.entity && item.link === lamp.link && item.room === lamp.room) : [lamp];
@@ -129,6 +132,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
       const at = frame.project(device.position), lively = device.status.active || device.status.attention;
       element.hidden = !at.front || arranging || !!drawn || (robotOpen && device.kind !== 'vacuum') || (!!active && device.room !== active);
       element.classList.toggle('is-dot', !close || (!active && !lively)); element.style.transform = `translate3d(${at.x}px, ${at.y}px, 0)`;
+      if (!element.hidden && at.x > 0 && at.y > 0 && at.x < width && at.y < height) points.current.set(`device:${device.id}`, at); else points.current.delete(`device:${device.id}`);
       if (!element.hidden && close && !active && lively) boxes.push({ id: `device:${device.id}`, x: at.x, y: at.y, width: 46, height: 46, depth: -.5 });
     }
     for (const item of info.rooms) {
@@ -138,19 +142,24 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
       if (!element.hidden) boxes.push({ id: `room:${item.id}`, x: at.x, y: at.y, width: item.name.length * 7 + 18, height: 22, depth: -1 });
     }
     // In the overview names come first and crowded markers shrink to dots; inside a room all stay usable.
-    if (!active) { const free = nonOverlappingMarkers(boxes); for (const box of boxes) if (!free.has(box.id) && !box.id.startsWith('room:')) { markers.current.get(box.id)?.classList.add('is-dot'); points.current.delete(box.id); } }
+    if (!active) { const free = nonOverlappingMarkers(boxes); for (const box of boxes) if (!free.has(box.id) && !box.id.startsWith('room:')) { markers.current.get(box.id)?.classList.add('is-dot'); if (!box.id.startsWith('device:')) points.current.delete(box.id); } }
 
   };
-  const tap = (x: number, y: number, under: () => string | null) => {
-    const {lamps: current, focus: active, setup: arranging} = latest.current;
+  const tap = (x: number, y: number, under: () => string | null, robotSpot: { x: number; y: number } | null) => {
+    const {lamps: current, devices: machines, focus: active, setup: arranging} = latest.current, away = (at: { x: number; y: number }) => Math.hypot(at.x - x, at.y - y);
     const hit = current.map(lamp => ({lamp, at: points.current.get(lamp.id)})).filter(item => item.at).map(item => ({lamp: item.lamp, distance: Math.hypot(item.at!.x - x, item.at!.y - y)})).sort((a, b) => a.distance - b.distance)[0];
+    // Devices lead to their controls; small dots need a closer tap, so the room around them stays reachable.
+    const machine = arranging || latest.current.steering ? undefined : machines.flatMap(device => { const at = points.current.get(`device:${device.id}`), figure = device.kind === 'vacuum' && robotSpot ? robotSpot : null, reach = markers.current.get(`device:${device.id}`)?.classList.contains('is-dot') ? 14 : 26;
+      return [...(at && away(at) < reach ? [{ device, distance: away(at) }] : []), ...(figure && away(figure) < 22 ? [{ device, distance: away(figure) }] : [])]; }).sort((a, b) => a.distance - b.distance)[0];
+    if (machine && (!hit || machine.distance < hit.distance)) { openDevice(machine.device); return; }
     if (hit && hit.distance < 26) { if (arranging) setEditing(hit.lamp.id); else toggle(hit.lamp); return; }
     const target = under();
     if (latest.current.steering) { if (target) pick(target); else open(null); return; }
     if (target && target !== active) open(target); else if (!target && active) open(null);
   };
-  const latest = useRef({ focus, lamps, devices, setup, zone, steering, place, tap, light });
-  useLayoutEffect(() => { latest.current = { focus, lamps, devices, setup, zone, steering, place, tap, light }; });
+  const leave = () => { if (!zone) open(null); };
+  const latest = useRef({ focus, lamps, devices, setup, zone, steering, place, tap, light, leave });
+  useLayoutEffect(() => { latest.current = { focus, lamps, devices, setup, zone, steering, place, tap, light, leave }; });
 
   const insets = (): Insets => {
     const base = host.current?.getBoundingClientRect(), side = panel.current?.getBoundingClientRect(), bar = dock.current?.getBoundingClientRect();
@@ -167,7 +176,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
     loadApartment(file, info).then(({gltf, textures}) => {
       if (cancelled) { textures.forEach(texture => texture.dispose()); return; }
       created = createApartmentEngine({ container, gltf, info, textures, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, insets: insets(),
-        onFrame: frame => latest.current.place(frame), onTap: (...args) => latest.current.tap(...args), onMoved: setMoved, onLost: () => setPhase('lost') });
+        onFrame: frame => latest.current.place(frame), onTap: (...args) => latest.current.tap(...args), onMoved: setMoved, onLeave: () => latest.current.leave(), onLost: () => setPhase('lost') });
       engine.current = created;
       created.setMood(latest.current.light, true); created.setLamps(latest.current.lamps.map(lampLevel), true); created.start(); setPhase('ready');
     }).catch(() => { if (!cancelled) setPhase('failed'); });
@@ -232,7 +241,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
       const apart = split.includes(lamp.link!), lit = group.filter(item => item.on), dimmable = lit.length > 0 && lit.every(item => item.canDim && item.brightness !== undefined);
       const joined: LampView = { ...lamp, id: `link:${lamp.link}`, label: lamp.link!, on: lit.length > 0, known: group.every(item => item.known), switchable: group.some(item => item.switchable), canDim: dimmable, brightness: dimmable ? Math.max(...lit.map(item => item.brightness!)) : undefined, busy: group.some(item => item.busy) };
       return <li key={joined.id} className={`home3d-link${apart ? ' is-apart' : ''}`}><ul><LampRow lamp={joined} note={lit.length && lit.length < group.length ? `${lit.length} von ${group.length} an` : undefined} busy={!!pending.length} setup={false} onEdit={() => {}} onToggle={() => toggle(lamp, group)} onBrightness={value => onBrightness(lit.map(item => item.entity!), value)}
-        extra={<button type="button" className="home3d-split" aria-expanded={apart} aria-label={`${lamp.link} ${apart ? 'wieder gemeinsam schalten' : 'einzeln schalten'}`} onClick={() => setSplit(value => apart ? value.filter(item => item !== lamp.link) : [...value, lamp.link!])}><Link2 aria-hidden="true" /><ChevronDown aria-hidden="true" /></button>} />{apart && group.map(row)}</ul></li>;
+        extra={<button type="button" className="home3d-split" aria-expanded={apart} aria-label={`${lamp.link} ${apart ? 'wieder gemeinsam schalten' : 'einzeln schalten'}`} onClick={event => { const item = event.currentTarget.closest('.home3d-link'); if (!apart) requestAnimationFrame(() => reveal(item)); setSplit(value => apart ? value.filter(item => item !== lamp.link) : [...value, lamp.link!]); }}><Link2 aria-hidden="true" /><ChevronDown aria-hidden="true" /></button>} />{apart && group.map(row)}</ul></li>;
     });
   }
 
@@ -241,13 +250,13 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
     <div className="home3d-markers">
       {info.rooms.map(item => <button key={item.id} type="button" className="home3d-room-tag" hidden ref={node => { if (node) markers.current.set(`room:${item.id}`, node); else markers.current.delete(`room:${item.id}`); }} onClick={() => steering ? pick(item.id) : open(item.id)}><span className={turnOf(item.name) ? 'is-planned' : undefined}>{turnOf(item.name) === 'now' ? <Bot aria-label="Wird gereinigt:" /> : turnOf(item.name) ? <b aria-label={`Reinigung danach, Platz ${turnOf(item.name)}:`}>{turnOf(item.name)}</b> : null}{item.name}</span></button>)}
       {lamps.map(lamp => { const Icon = icons[lamp.icon] ?? Lamp; return <button key={lamp.id} type="button" hidden ref={node => { if (node) markers.current.set(lamp.id, node); else markers.current.delete(lamp.id); }} className={`home3d-lamp${lamp.on ? ' is-on' : ''}${lamp.busy ? ' is-busy' : ''}${lamp.entity && !lamp.known ? ' is-unknown' : ''}${!lamp.entity ? ' is-free' : ''}`} disabled={!setup && (!lamp.switchable || !!pending.length)} aria-label={setup ? `${lamp.label} verbinden` : `${partners(lamp).length > 1 ? lamp.link : lamp.label} ${lamp.on ? 'ausschalten' : lamp.known ? 'einschalten' : 'nicht verfügbar'}`} onClick={() => setup ? setEditing(lamp.id) : toggle(lamp)}><i><Icon aria-hidden="true" /></i></button>; })}
-      {devices.map(device => { const Icon = deviceIcons[device.icon] ?? Power; return <button key={device.id} type="button" hidden ref={node => { if (node) markers.current.set(`device:${device.id}`, node); else markers.current.delete(`device:${device.id}`); }} className={`home3d-device${device.kind === 'speaker' ? ' is-speaker' : device.kind === 'vacuum' ? ' is-robot' : ''}${device.status.active ? ' is-active' : ''}${device.status.attention ? ' is-done' : ''}${device.status.known ? '' : ' is-unknown'}`} style={{'--progress': `${device.status.progress ?? 0}%`} as CSSProperties} aria-label={`${device.name}: ${device.status.label}`} onClick={() => openDevice(device)}><i><Icon aria-hidden="true" /></i></button>; })}
+      {devices.map(device => { const Icon = deviceIcons[device.icon] ?? Power; return <button key={device.id} type="button" data-device={device.id} hidden ref={node => { if (node) markers.current.set(`device:${device.id}`, node); else markers.current.delete(`device:${device.id}`); }} className={`home3d-device${device.kind === 'speaker' ? ' is-speaker' : device.kind === 'vacuum' ? ' is-robot' : ''}${device.status.active ? ' is-active' : ''}${device.status.attention ? ' is-done' : ''}${device.status.known ? '' : ' is-unknown'}`} style={{'--progress': `${device.status.progress ?? 0}%`} as CSSProperties} aria-label={`${device.name}: ${device.status.label}`} onClick={() => openDevice(device)}><i><Icon aria-hidden="true" /></i></button>; })}
     </div>
 
     {phase !== 'ready' && <div className="home3d-cover" role="status">{phase === 'loading' ? <><span className="home3d-spinner" aria-hidden="true" />Wohnung wird geladen …</> : <>{phase === 'lost' ? 'Die 3D-Darstellung wurde vom Gerät angehalten.' : 'Die 3D-Ansicht konnte nicht geladen werden.'}<button type="button" className="home3d-button" onClick={() => { setPhase('loading'); setAttempt(value => value + 1); }}>Neu laden</button></>}</div>}
 
     <div className="home3d-top">
-      <div className="home3d-status"><p><b className={lit ? 'is-lit' : ''} />{goodNight && pending.length ? `Gute Nacht, noch ${pending.length}` : states ? connected.length ? lit === 0 ? 'Alles aus' : lit === 1 ? '1 Lampe an' : `${lit} Lampen an` : 'Noch keine Lampe verbunden' : 'Zustände unbekannt'}</p>
+      <div className="home3d-status">{!focus && !steering && !setup && !zone && <WeatherNow states={states} />}<p><b className={lit ? 'is-lit' : ''} />{goodNight && pending.length ? `Gute Nacht, noch ${pending.length}` : states ? connected.length ? lit === 0 ? 'Alles aus' : lit === 1 ? '1 Lampe an' : `${lit} Lampen an` : 'Noch keine Lampe verbunden' : 'Zustände unbekannt'}</p>
         {!setup && (dousable || goodNight) && <button type="button" className={goodNight ? 'is-busy' : ''} disabled={!!pending.length} aria-label="Gute Nacht: alle Lampen ausschalten" title="Gute Nacht: alle Lampen ausschalten" onClick={() => { setGoodNight(true); switchRoom(null, false); }}><MoonStar aria-hidden="true" /></button>}</div>
       <div className="home3d-tools">
         {(moved || focus || steering) && <button type="button" aria-label="Ansicht zurücksetzen" title="Ansicht zurücksetzen" onClick={() => { if (focus || steering) open(null); else engine.current?.show(null, insets()); }}><Maximize aria-hidden="true" /></button>}
@@ -275,7 +284,7 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
         <div><h2>{setup ? 'Lampen verbinden' : room!.name}</h2>{!setup && <Climate item={info.climate?.find(item => item.room === room!.id)} states={states} />}<p>{setup ? `${connected.length} von ${lamps.length} verbunden, gilt für alle Geräte` : roomSummary(lamps.filter(lamp => lamp.room === room!.id))}</p></div>
         {!setup && <RoomSwitch room={room!} lamps={lamps} busy={!!pending.length} onSwitch={switchRoom} />}
       </header>
-      <ul className={setup ? undefined : 'home3d-tiles'}>{setup ? info.rooms.map(item => <li key={item.id} className="home3d-group"><h3>{item.name}</h3><ul>{lamps.filter(lamp => lamp.room === item.id).map(row)}</ul></li>) : <>{roomRows(lamps.filter(lamp => lamp.room === room!.id))}{robot && cleaner && <RoomCleaning key={room!.id} name={cleaner.name} room={room!} robot={robot} status={cleaner.status} onDraw={() => draw(room!.id)} />}{devices.filter(device => device.room === room!.id).map(device => device.kind === 'vacuum' ? null : device.kind === 'speaker' ? <MediaCard key={device.id} name={device.name} status={device.status} player={player(device)} run={onMedia} aim={aim?.id === device.id ? aim : null} elsewhere={sources} /> : device.kind === 'coffee' && coffeeControls(device, states)?.can.mode ? <CoffeeCard key={device.id} name={device.name} status={device.status} controls={coffeeControls(device, states)!} run={onCoffee} aim={aim?.id === device.id ? aim : null} /> : <DeviceRow key={device.id} device={device} />)}</>}</ul>
+      <ul className={setup ? undefined : 'home3d-tiles'}>{setup ? info.rooms.map(item => <li key={item.id} className="home3d-group"><h3>{item.name}</h3><ul>{lamps.filter(lamp => lamp.room === item.id).map(row)}</ul></li>) : <>{roomRows(lamps.filter(lamp => lamp.room === room!.id))}{robot && cleaner && <RoomCleaning key={room!.id} name={cleaner.name} room={room!} robot={robot} status={cleaner.status} onDraw={() => draw(room!.id)} />}{devices.filter(device => device.room === room!.id).map(device => device.kind === 'vacuum' ? null : device.kind === 'speaker' ? <MediaCard key={device.id} name={device.name} status={device.status} player={player(device)} run={onMedia} aim={aim?.id === device.id ? aim : null} elsewhere={sources} /> : device.kind === 'coffee' && coffeeControls(device, states)?.can.mode ? <CoffeeCard key={device.id} name={device.name} status={device.status} controls={coffeeControls(device, states)!} run={onCoffee} aim={aim?.id === device.id ? aim : null} /> : <DeviceRow key={device.id} device={device} aim={aim?.id === device.id ? aim : null} />)}</>}</ul>
     </section> : <div className="home3d-dock" ref={dock} role="group" aria-label="Räume">
       {robot && cleaner && <RobotChip name={cleaner.name} robot={robot} status={cleaner.status} onOpen={steer} />}
       {info.rooms.map(item => <div key={item.id} className={`home3d-chip${lamps.some(lamp => lamp.room === item.id && lamp.on) ? ' is-on' : ''}`}><button type="button" onClick={() => open(item.id)}><strong>{item.name}</strong><small>{roomSummary(lamps.filter(lamp => lamp.room === item.id))}</small></button><RoomSwitch room={item} lamps={lamps} busy={!!pending.length} onSwitch={switchRoom} /></div>)}
@@ -284,15 +293,22 @@ export default function ApartmentStage({ file, info, anchors, states, pending, b
   </div>;
 }
 
+function WeatherNow({ states }: { states: LampState[] | null }) {
+  const state = states?.find(item => item.weather), text = state && weatherText(state.state, state.weather);
+  if (!state || !text) return null;
+  const Icon = weatherIcons[state.state] ?? Cloud;
+  return <p className="home3d-weather" role="img" aria-label={text.details} title={text.details}><Icon aria-hidden="true" /><span>{text.degrees}</span><small>{text.label}</small></p>;
+}
+
 function Climate({ item, states }: { item: { temperature?: string; humidity?: string } | undefined; states: LampState[] | null }) {
   if (!item) return null;
   const temperature = numeric(states, item.temperature), humidity = numeric(states, item.humidity);
   return <p className="home3d-climate">{temperature === null && humidity === null ? 'Klima nicht verfügbar' : <>{temperature !== null && <span>{degrees(temperature)}</span>}{humidity !== null && <span><Droplets aria-hidden="true" />{Math.round(humidity)} %<i className="home3d-hidden"> Luftfeuchtigkeit</i></span>}</>}</p>;
 }
 
-function DeviceRow({ device: { name, icon, status } }: { device: DeviceView }) {
-  const Icon = deviceIcons[icon] ?? Power;
-  return <li className={`home3d-row home3d-machine${status.active ? ' is-active' : ''}${status.active || status.attention || status.badge ? ' is-wide' : ''}`}>
+function DeviceRow({ device: { name, icon, status }, aim }: { device: DeviceView; aim: object | null }) {
+  const Icon = deviceIcons[icon] ?? Power, card = useReveal<HTMLLIElement>(aim);
+  return <li ref={card} className={`home3d-row home3d-machine${status.active ? ' is-active' : ''}${status.active || status.attention || status.badge ? ' is-wide' : ''}`}>
     <span className={`home3d-icon${status.active ? ' is-active' : status.attention ? ' is-done' : ''}`}><Icon aria-hidden="true" /></span>
     <div><span>{name}</span><small>{[status.label, ...status.details].join(' · ')}</small>{status.progress !== null && <div className="home3d-progress" role="progressbar" aria-label={`${name} Fortschritt`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(status.progress)}><i style={{width: `${status.progress}%`}} /></div>}</div>
     {status.badge && <b className="home3d-badge">{status.badge}</b>}

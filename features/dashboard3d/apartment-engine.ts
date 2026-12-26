@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { roomAt, type SceneInfo } from '@/lib/dashboard-scene';
-import { angleDelta, fitView, overviewView, roomView, topDownPhi, viewFov, wallShown, type Area, type Box, type View } from '@/lib/dashboard-view';
+import { angleDelta, overviewView, planView, roomView, viewFov, wallShown, type Area, type Box, type View } from '@/lib/dashboard-view';
 import { createLightComposer } from './light-composer';
 import { metersPerPixel, toPixel, type MapFit, type Rect } from '@/lib/robot-map';
 import { disposeModel } from './dispose-model';
@@ -12,12 +12,12 @@ export type Insets = Pick<Area, 'top' | 'right' | 'bottom' | 'left'>;
 export type EngineFrame = { project: (position: readonly number[]) => { x: number; y: number; front: boolean }; pixelsPerMeter: number };
 type Options = {
   container: HTMLElement; gltf: GLTF; info: SceneInfo; textures: THREE.Texture[]; reducedMotion: boolean; insets: Insets;
-  onFrame: (frame: EngineFrame) => void; onTap: (x: number, y: number, room: () => string | null) => void;
-  onMoved: (moved: boolean) => void; onLost: () => void;
+  onFrame: (frame: EngineFrame) => void; onTap: (x: number, y: number, room: () => string | null, robot: { x: number; y: number } | null) => void;
+  onMoved: (moved: boolean) => void; onLeave: () => void; onLost: () => void;
 };
 const lampColor = new THREE.Color(1, .7, .43);
 
-export function createApartmentEngine({ container, gltf, info, textures, reducedMotion, insets, onFrame, onTap, onMoved, onLost }: Options) {
+export function createApartmentEngine({ container, gltf, info, textures, reducedMotion, insets, onFrame, onTap, onMoved, onLeave, onLost }: Options) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -183,7 +183,7 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
   let last = 0;
   let flight: { from: View; to: View; start: number; duration: number; insetFrom: Insets; insetTo: Insets } | null = null;
   const area = (value: Insets = insets): Area => ({ width: Math.max(1, container.clientWidth), height: Math.max(1, container.clientHeight), ...value });
-  const preset = () => { if (drawing && !focus) return [0, 1, 2, 3].map(quarter => fitView(home, quarter * Math.PI / 2, topDownPhi, area())).sort((a, b) => a.radius - b.radius)[0]; const target = info.rooms.find(item => item.id === focus); return target ? roomView(target, area(), currentView().theta) : overviewView(home, area()); };
+  const preset = () => { if (drawing && !focus) return planView(home, area()); const target = info.rooms.find(item => item.id === focus); return target ? roomView(target, area()) : overviewView(home, area()); };
   const spherical = new THREE.Spherical();
   function currentView(): View {
     spherical.setFromVector3(camera.position.clone().sub(controls.target));
@@ -268,6 +268,11 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
   const observer = new ResizeObserver(resize); observer.observe(container);
   controls.addEventListener('start', () => { if (flight) { flight = null; inset = {...insets}; applyInsets(); } if (!moved) { moved = true; onMoved(true); } });
   controls.addEventListener('change', invalidate);
+  // Zoomed out of a room and let go: back to the whole home. The wheel has no release, so a short pause counts.
+  let leaving = 0;
+  controls.addEventListener('end', () => { clearTimeout(leaving); leaving = window.setTimeout(() => { if (focus && !flight && !fingers.size && currentView().radius > preset().radius * 1.25) onLeave(); }, wheeled ? 350 : 0); wheeled = false; });
+  const fingers = new Set<number>(); let wheeled = false;
+  const touch = (event: PointerEvent) => { if (event.type === 'pointerdown') { fingers.add(event.pointerId); clearTimeout(leaving); } else fingers.delete(event.pointerId); }, turn = () => { wheeled = true; };
   let press: { id: number; x: number; y: number } | null = null;
   const canvas = renderer.domElement;
   const down = (event: PointerEvent) => { press = !drawing && event.isPrimary && event.button === 0 ? {id: event.pointerId, x: event.clientX, y: event.clientY} : null; invalidate(); };
@@ -275,8 +280,9 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
   const cancel = () => { press = null; };
   const up = (event: PointerEvent) => {
     const start = press; press = null; if (!start || start.id !== event.pointerId) return;
-    const rect = canvas.getBoundingClientRect(); const x = event.clientX - rect.left, y = event.clientY - rect.top; onTap(x, y, () => roomUnder(x, y));
+    const rect = canvas.getBoundingClientRect(); const x = event.clientX - rect.left, y = event.clientY - rect.top; onTap(x, y, () => roomUnder(x, y), robotOnScreen());
   };
+  function robotOnScreen() { if (!robotBody.visible) return null; const at = robotBody.position.clone().project(camera), {width, height} = area(); return at.z < 1 ? { x: (at.x + 1) * width / 2, y: (1 - at.y) * height / 2 } : null; }
   function roomUnder(x: number, y: number) {
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(x / area().width * 2 - 1, 1 - y / area().height * 2), camera);
     const hit = ray.intersectObjects(root.children.filter(object => object.visible && object !== glass), true)[0];
@@ -286,6 +292,8 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
   const lost = (event: Event) => { event.preventDefault(); onLost(); };
   canvas.addEventListener('pointerdown', down); canvas.addEventListener('pointermove', move); canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', cancel);
   canvas.addEventListener('pointerdown', drawDown); canvas.addEventListener('pointermove', drawMove); canvas.addEventListener('pointerup', drawEnd); canvas.addEventListener('pointercancel', drawEnd);
+  // Before the controls see them, so that their end event already knows about wheel and fingers.
+  container.addEventListener('wheel', turn, { capture: true, passive: true }); for (const type of ['pointerdown', 'pointerup', 'pointercancel'] as const) container.addEventListener(type, touch, true);
   canvas.addEventListener('webglcontextlost', lost); document.addEventListener('visibilitychange', visibility);
 
   return {
@@ -336,7 +344,7 @@ export function createApartmentEngine({ container, gltf, info, textures, reduced
     setPlan(now: Rect[], next: Rect[]) { layPlan(now, next); dirty = true; invalidate(); },
     draw(onZone: ((rect: Rect) => void) | null) { drawing = onZone; pull = null; press = null; controls.enabled = !onZone; showZone(null); dirty = true; invalidate(); },
     dispose() {
-      disposed = true; cancelAnimationFrame(frame); clearTimeout(robotTimer); clearWake(); observer.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility);
+      disposed = true; cancelAnimationFrame(frame); clearTimeout(robotTimer); clearTimeout(leaving); container.removeEventListener('wheel', turn, true); for (const type of ['pointerdown', 'pointerup', 'pointercancel'] as const) container.removeEventListener(type, touch, true); clearWake(); observer.disconnect(); controls.dispose(); document.removeEventListener('visibilitychange', visibility);
       canvas.removeEventListener('pointerdown', down); canvas.removeEventListener('pointermove', move); canvas.removeEventListener('pointerup', up); canvas.removeEventListener('pointercancel', cancel); canvas.removeEventListener('webglcontextlost', lost);
       canvas.removeEventListener('pointerdown', drawDown); canvas.removeEventListener('pointermove', drawMove); canvas.removeEventListener('pointerup', drawEnd); canvas.removeEventListener('pointercancel', drawEnd); clearTrail();
       composer.dispose(); environment.dispose(); haloTexture.dispose(); for (const {glow} of sources) glow.material.dispose(); disposeModel(scene); renderer.dispose(); renderer.forceContextLoss(); canvas.remove();

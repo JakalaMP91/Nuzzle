@@ -37,12 +37,17 @@ export function overviewView(box: Box, area: Area): View {
   return angles.map(theta => fitView(box, theta, landscape ? .74 : .66, area)).sort((a, b) => a.radius - b.radius)[0];
 }
 
-export function roomView(room: SceneRoom, area: Area, currentTheta: number): View {
+/** The home from straight above, turned so that it fills the screen; the entrance stays on top when it fits equally well. */
+export function planView(box: Box, area: Area): View {
+  return [0, 1, 2, 3].map(quarter => fitView(box, quarter * Math.PI / 2, topDownPhi, area))
+    .sort((a, b) => Math.abs(a.radius - b.radius) > .05 ? a.radius - b.radius : Math.abs(angleDelta(0, a.theta)) - Math.abs(angleDelta(0, b.theta)))[0];
+}
+
+/** Always the same way round: the entrance of the home (-z in the model) points to the top, from wherever the room is entered. */
+export function roomView(room: SceneRoom, area: Area): View {
   const [x0, z0, x1, z1] = room.rect;
   const box: Box = { min: [x0 - .15, 0, z0 - .15], max: [x1 + .15, 1.4, z1 + .15] };
-  // Four upright orientations; prefer the one that fills the screen, then the one closest to the current view.
-  return [0, 1, 2, 3].map(quarter => fitView(box, quarter * Math.PI / 2, topDownPhi, area, 1.04))
-    .sort((a, b) => Math.abs(a.radius - b.radius) > .05 ? a.radius - b.radius : Math.abs(angleDelta(currentTheta, a.theta)) - Math.abs(angleDelta(currentTheta, b.theta)))[0];
+  return fitView(box, 0, topDownPhi, area, 1.04);
 }
 
 export function angleDelta(from: number, to: number): number {

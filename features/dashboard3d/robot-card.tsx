@@ -7,6 +7,7 @@ import type { VacuumChoice } from '@/lib/home-assistant-vacuum';
 import { levelName, planName, robotBusy, robotLine, robotRooms, type RobotMode } from '@/lib/robot-status';
 import type { Rect } from '@/lib/robot-map';
 import type { RobotControl } from './use-robot';
+import { reveal, useReveal } from './use-reveal';
 
 const modes: [RobotMode, string, LucideIcon][] = [['custom', 'Je Raum', SlidersHorizontal], ['both', 'Beides', Bot], ['vacuum', 'Saugen', Wind], ['mop', 'Wischen', Droplets]];
 
@@ -49,12 +50,12 @@ function Queue({ robot }: { robot: RobotControl }) {
 }
 
 export function RoomCleaning({ name, room, robot, status, onDraw }: { name: string; room: SceneRoom; robot: RobotControl; status: DeviceStatus; onDraw: () => void }) {
-  const { state, place, busy, mode, twice } = robot, [open, setOpen] = useState(false);
+  const { state, place, busy, mode, twice } = robot, [open, setOpen] = useState(false), card = useReveal<HTMLLIElement>(open);
   if (!status.known) return null;
   const parts = robotRooms(room.name, place?.rooms ?? []), here = (rooms?: number[]) => rooms?.some(id => parts.includes(id)) === true;
   const queue = state?.queue ?? null, waiting = queue?.jobs.some(item => here(item.job.rooms)), now = here(queue?.plan?.rooms);
   const active = status.active, usable = state?.controllable === true && !busy && state.state !== 'error';
-  return <li className={`home3d-coffee home3d-robot${active ? ' is-active' : ''}`}>
+  return <li ref={card} className={`home3d-coffee home3d-robot${active ? ' is-active' : ''}`}>
     <div className="home3d-track">
       <span className={`home3d-icon${active ? ' is-active' : ''}`}><Bot aria-hidden="true" /></span>
       <div><strong><span className="home3d-hidden">{room.name} reinigen mit </span>{name}</strong><small>{busy === 'rooms' ? 'Wird gestartet …' : active && now && state?.state === 'cleaning' ? 'Reinigt diesen Raum' : active && waiting ? 'Kommt danach an die Reihe' : active || status.attention ? status.label : place && !parts.length ? `In der Roborock-App heißt kein Raum „${room.name}“.` : modeLabel(robot)}</small></div>
@@ -84,24 +85,23 @@ export function RobotChip({ name, robot, status, onOpen }: { name: string; robot
 
 /** Everything about the robot, on the level of the whole home. chosen: rooms picked here or in the 3D view */
 export function RobotPanel({ name, robot, status, map, chosen, onChosen, onMap, onDraw }: { name: string; robot: RobotControl; status: DeviceStatus; map: boolean; chosen: number[]; onChosen: (rooms: number[]) => void; onMap: (shown: boolean) => void; onDraw: () => void }) {
-  const { state, place, busy, mode } = robot, [open, setOpen] = useState(false), [more, setMore] = useState(false);
+  const { state, place, busy, mode } = robot, [open, setOpen] = useState(false), [more, setMore] = useState(false), options = useReveal<HTMLDivElement>(open);
   const usable = state?.controllable === true && !busy, startable = usable && state?.state !== 'error', rooms = place?.rooms ?? [];
   const queue = state?.queue ?? null;
   const picked = chosen.filter(id => rooms.some(room => room.id === id));
   const picks = rooms.length > 0 && <div className="home3d-picks" role="group" aria-label="Räume für die Reinigung">{rooms.map(room => <button key={room.id} type="button" aria-pressed={picked.includes(room.id)} disabled={!usable} onClick={() => onChosen(picked.includes(room.id) ? picked.filter(id => id !== room.id) : [...picked, room.id])}>{room.name}</button>)}</div>;
   const job = picked.length ? { action: 'rooms' as const, rooms: picked, mode, repeat: robot.twice ? 2 : 1 } : { action: 'start' as const, mode }, jobRooms = planName(job, place);
   return <div className={`home3d-coffee home3d-robot home3d-robot-panel${status.active ? ' is-active' : ''}`}>
-    {status.progress !== null && <div className="home3d-progress" role="progressbar" aria-label={`${name} Fortschritt`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(status.progress)}><i style={{ width: `${status.progress}%` }} /></div>}
     {status.known && <>
       <Queue robot={robot} />
-      {status.active ? <><Working robot={robot} />{queue && <details className="home3d-more" open={more || picked.length > 0} onToggle={event => setMore(event.currentTarget.open)}><summary>Weiteren Auftrag anhängen</summary><Choices robot={robot} />{picks}<button type="button" className="home3d-stop" disabled={!usable} onClick={() => void robot.run({ action: 'queue', label: jobName(jobRooms, robot), job }).then(done => { if (done) onChosen([]); })}><ListPlus aria-hidden="true" />Danach: {jobRooms}</button></details>}</> : <>
+      {status.active ? <><Working robot={robot} />{queue && <details className="home3d-more" open={more || picked.length > 0} onToggle={event => { setMore(event.currentTarget.open); if (event.currentTarget.open) reveal(event.currentTarget); }}><summary>Weiteren Auftrag anhängen</summary><Choices robot={robot} />{picks}<button type="button" className="home3d-stop" disabled={!usable} onClick={() => void robot.run({ action: 'queue', label: jobName(jobRooms, robot), job }).then(done => { if (done) onChosen([]); })}><ListPlus aria-hidden="true" />Danach: {jobRooms}</button></details>}</> : <>
         {picks}
         <div className="home3d-robot-row"><button type="button" className="home3d-start" disabled={!startable} onClick={() => void robot.run(job).then(done => { if (done) onChosen([]); })}><Play aria-hidden="true" />{picked.length ? picked.length === 1 ? '1 Raum' : `${picked.length} Räume` : 'Ganze Wohnung'}</button>
           <button type="button" className="home3d-stop" disabled={!startable || !robot.picture} onClick={onDraw}><SquareDashed aria-hidden="true" />Bereich</button>
           {state && state.state !== 'docked' && <button type="button" className="home3d-stop is-slim" disabled={!usable} aria-label="Zur Station" title="Zur Station" onClick={() => void robot.run({ action: 'dock' })}><House aria-hidden="true" /></button>}</div>
       </>}
       <button type="button" className="home3d-unfold" aria-expanded={open} aria-label={`Optionen für ${name}`} onClick={() => setOpen(value => !value)}><SlidersHorizontal aria-hidden="true" /><span>Optionen</span><small>{modeLabel(robot)}</small></button>
-      {open && <div className="home3d-options">{!status.active && <Choices robot={robot} />}
+      {open && <div ref={options} className="home3d-options">{!status.active && <Choices robot={robot} />}
         {state && <><Level label="Saugkraft" choice={state.fan} disabled={!usable} onChange={value => void robot.run({ action: 'fan', value })} /><Level label="Wasser" choice={state.water} disabled={!usable} onChange={value => void robot.run({ action: 'water', value })} /><Level label="Wischweg" choice={state.route} disabled={!usable} onChange={value => void robot.run({ action: 'route', value })} /></>}
         {!!place?.routines.length && <div className="home3d-picks" role="group" aria-label="Routinen aus der Roborock-App">{place.routines.map(item => <button key={item.id} type="button" disabled={!startable || robotBusy(state)} onClick={() => void robot.run({ action: 'routine', routine: item.id })}><Play aria-hidden="true" />{item.name}</button>)}</div>}
         <label className="home3d-twice"><input type="checkbox" checked={map} disabled={!robot.picture} onChange={event => onMap(event.currentTarget.checked)} />Karte des Roboters auf dem Boden zeigen</label>

@@ -35,6 +35,8 @@ export function mediaInfo(attributes: Record<string, unknown>): MediaInfo {
   // Something from its own library is lined up, so another speaker can take it over.
   if (can.includes('library') && short(attributes.active_queue)) can.push('queue');
   const title = short(attributes.media_title), artist = short(attributes.media_artist) ?? short(attributes.media_album_artist), source = short(attributes.app_name, 60) ?? short(attributes.source, 60);
+  // Started past the library, for example straight from the Spotify app: there is no queue, but the title can be found again.
+  if (can.includes('library') && !can.includes('queue') && title && short(attributes.media_artist)) can.push('title');
   return { ...(title ? { title } : {}), ...(artist ? { artist } : {}), ...(source ? { source } : {}), ...(typeof level === 'number' && level >= 0 && level <= 1 ? { volume: Math.round(level * 100) } : {}), ...(typeof attributes.shuffle === 'boolean' ? { shuffle: attributes.shuffle } : {}), ...(picture ? { cover: print.toString(36) } : {}), can };
 }
 
@@ -75,7 +77,7 @@ export async function handleMediaControl(request: Request, config: MediaConfig, 
       return Response.json({ items }, { headers });
     }
     let response: Response;
-    if (action === 'take') response = await call('/api/services/music_assistant/transfer_queue', 'POST', { entity_id: entity, source_player: from, auto_play: true }, musicPatience);
+    if (action === 'take') response = await takeOver(entity, from as string, call);
     else if (action === 'start' && ['shuffle', 'owner', 'radio', 'within'].some(key => key in data)) {
       const play = (extra: object, media = id) => call('/api/services/music_assistant/play_media', 'POST', { entity_id: entity, media_id: media, enqueue: 'replace', ...(typeof owner === 'string' ? { username: musicPeople(config)[owner] } : {}), ...extra }, musicPatience);
       // A title from a list goes on with the rest of that list; if it is not found there, it plays alone.
@@ -101,6 +103,24 @@ export async function handleMediaControl(request: Request, config: MediaConfig, 
     }
     throw new Error();
   } catch { return fail(502, 'Der Lautsprecher hat nicht geantwortet.'); }
+}
+
+type Call = (path: string, method: string, body?: unknown, patience?: number) => Promise<Response>;
+/** Moves the queue; music without one goes on with the same title at the same place, and only then the other speaker stops. */
+async function takeOver(entity: string, from: string, call: Call): Promise<Response> {
+  const read = await call(`/api/states/${from}`, 'GET');
+  if (!read.ok) throw new Error();
+  const { attributes = {} } = await read.json() as { attributes?: Record<string, unknown> }, title = short(attributes.media_title), artist = short(attributes.media_artist);
+  if (short(attributes.active_queue)) return call('/api/services/music_assistant/transfer_queue', 'POST', { entity_id: entity, source_player: from, auto_play: true }, musicPatience);
+  if (!title || !artist) throw new Error();
+  const play = (extra: object) => call('/api/services/music_assistant/play_media', 'POST', { entity_id: entity, media_id: title, artist, media_type: 'track', ...extra }, musicPatience);
+  const response = await play({ enqueue: 'replace' });
+  if (!response.ok) return response;
+  const since = Date.parse(String(attributes.media_position_updated_at)), place = Number(attributes.media_position) + (Date.now() - since) / 1000, length = Number(attributes.media_duration);
+  if (place > 5 && place < length - 10) await call('/api/services/media_player/media_seek', 'POST', { entity_id: entity, seek_position: Math.round(place) }).catch(() => undefined);
+  await call('/api/services/media_player/media_pause', 'POST', { entity_id: from }).catch(() => undefined);
+  void play({ enqueue: 'add', radio_mode: true }).catch(() => undefined);
+  return response;
 }
 
 // Covers are fetched by the server, so neither token nor address reaches the browser.

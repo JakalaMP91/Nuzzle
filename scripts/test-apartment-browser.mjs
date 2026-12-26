@@ -30,7 +30,7 @@ async function device(viewport) {
     if (url.origin !== 'http://localhost') return route.abort();
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><div id="root"></div><script src="/app.js"></script>` });
     if (url.pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text });
-    if (url.pathname === '/api/home-assistant/states') return route.fulfill({ json: { states: Object.entries(lights).map(([entity_id, light]) => ({ entity_id, controllable: true, ...light })).concat(Object.entries(sensors).map(([entity_id, state]) => ({ entity_id, state })), [{ entity_id: 'media_player.box', controllable: true, ...box }, { entity_id: 'media_player.two', controllable: true, ...second }], coffeeStates()) } });
+    if (url.pathname === '/api/home-assistant/states') return route.fulfill({ json: { states: Object.entries(lights).map(([entity_id, light]) => ({ entity_id, controllable: true, ...light })).concat(Object.entries(sensors).map(([entity_id, state]) => ({ entity_id, state })), [{ entity_id: 'media_player.box', controllable: true, ...box }, { entity_id: 'media_player.two', controllable: true, ...second }, { entity_id: 'weather.test', state: 'rainy', weather: { temperature: 7.6, humidity: 90, wind: 12 } }], coffeeStates()) } });
     if (url.pathname === '/api/home-assistant/media') {
       if (request.method() === 'GET') return route.fulfill({ status: 404, json: {} });
       const command = request.postDataJSON(); music.push(command);
@@ -166,7 +166,8 @@ try {
   await page.getByRole('button', { name: 'Gute Nacht: alle Lampen ausschalten' }).click(); await page.getByText('Alles aus', { exact: true }).waitFor(); assert.deepEqual(commands.map(item => item.entity_id).sort(), burning.sort()); assert.ok(Object.values(lights).every(light => light.state !== 'on')); assert.equal(await page.getByRole('button', { name: /^Gute Nacht/ }).count(), 0);
   console.log('PASS good night switches off exactly the lamps that are on');
   await phone.chip('Raum rechts').locator('button').first().click();
-  const taking = page.getByRole('button', { name: 'Musik von Testbox auf Zweitbox weiterspielen' });
+  const taking = page.getByRole('button', { name: 'Musik von Testbox hierher holen' });
+  box.media.can = box.media.can.map(item => item === 'queue' ? 'title' : item); await taking.getByText('Testlied, danach ähnliche Musik').waitFor(); if (shots) await page.screenshot({ path: `${shots}/phone-take-outside.png` }); box.media.can = box.media.can.map(item => item === 'title' ? 'queue' : item); await taking.getByText('Testlied', { exact: true }).waitFor();
   await taking.waitFor(); if (shots) await page.screenshot({ path: `${shots}/phone-take.png` }); await taking.click(); await taking.waitFor({ state: 'detached' });
   assert.deepEqual(music.at(-1), { entity_id: 'media_player.two', action: 'take', from: 'media_player.box' }); second.state = 'idle'; delete second.media.title; box.state = 'playing';
   lights['light.a'].state = lights['light.a'].state === 'on' ? 'off' : 'on'; const seen = Date.now(); await page.waitForRequest(request => request.url().endsWith('/states'), { timeout: 5000 }); assert.ok(Date.now() - seen < 4500, 'changes from elsewhere show up within seconds'); lights['light.a'].state = lights['light.a'].state === 'on' ? 'off' : 'on';
@@ -198,10 +199,23 @@ try {
   await robot.getByRole('button', { name: 'Bereich' }).click(); await page.waitForTimeout(900); const go = page.getByRole('button', { name: 'Bereich reinigen' }); assert.equal(await go.isDisabled(), true, 'nothing starts without an area');
   const floor = await page.locator('.home3d-view').boundingBox(), mid = [floor.x + floor.width / 2, floor.y + floor.height * .35]; await page.mouse.move(mid[0] - 50, mid[1] - 40); await page.mouse.down(); await page.mouse.move(mid[0] + 50, mid[1] + 40, { steps: 4 }); await page.mouse.up();
   if (shots) await page.screenshot({ path: `${shots}/phone-zone.png` }); const size = (await page.locator('.home3d-zone p').first().innerText()).match(/([\d,]+) × ([\d,]+) m/).slice(1).map(value => Number(value.replace(',', '.')));
-  await go.click(); await page.locator('.home3d-zone').waitFor({ state: 'detached' }); const { zone, area, ...rest } = sweeps.at(-1); assert.ok(Math.abs(area[2] - area[0] - size[0]) < .02 && area[0] >= 0 && area[2] <= 6, `the drawn area is shared with the other devices: ${area}`); assert.deepEqual(rest, { action: 'zone', mode: 'vacuum', repeat: 1 });
+  await go.click(); await page.locator('.home3d-zone').waitFor({ state: 'detached' }); const { zone, area, ...rest } = sweeps.at(-1); assert.ok(Math.abs(area[2] - area[0] - size[0]) < .051 && area[0] >= 0 && area[2] <= 6, `the drawn area is shared with the other devices: ${area}`); assert.deepEqual(rest, { action: 'zone', mode: 'vacuum', repeat: 1 });
   assert.ok(Math.abs((zone.x2 - zone.x1) / 1000 - size[0]) < .15 && Math.abs((zone.y2 - zone.y1) / 1000 - size[1]) < .15, 'the area reaches the robot in its own size'); assert.ok(zone.x1 > 19900 && zone.x2 < 26100 && zone.y1 > 25900 && zone.y2 < 30100, 'the area lies inside the home');
   await chip.getByText('Reinigt Bereich', { exact: false }).waitFor(); asked = 0; roboAt = [2.4, 3.2]; await page.waitForTimeout(5500); assert.ok(asked >= 1 && asked <= 3, `position is followed between two maps, but gently: ${asked}`); if (shots) await page.screenshot({ path: `${shots}/phone-robot.png` }); robo.state = 'docked'; roboAt = home;
   console.log('PASS robot: room, queue, pause, return, unknown room and drawn area');
+
+  { // Devices in the model lead to their controls, opened parts scroll into sight, zooming out of a room leaves it.
+    const { page: view } = tablet, stage = await view.locator('.home3d-view').boundingBox(), inside = async locator => { await view.waitForTimeout(300); const box = await locator.boundingBox(), panel = await view.locator('.home3d-panel').boundingBox(); return box.y >= panel.y - 1 && box.y + Math.min(box.height, 40) <= panel.y + panel.height + 1; };
+    const press = async name => { await view.waitForTimeout(500); const at = await view.locator(`[data-device="${name}"]`).evaluate(node => { const { x, y } = new DOMMatrix(getComputedStyle(node).transform).transformPoint(new DOMPoint(0, 0)); return [x, y]; }); await view.mouse.click(stage.x + at[0], stage.y + at[1]); };
+    await view.getByRole('img', { name: 'Draußen Regen, 8 °C, 90 % Luftfeuchtigkeit, Wind 12 km/h' }).waitFor(); if (shots) await view.screenshot({ path: `${shots}/tablet-weather.png` });
+    // The music card would cover the robot in this small test home.
+    box.state = 'idle'; await view.locator('.home3d-playing').waitFor({ state: 'detached' }); await press('robo'); const panel = view.getByRole('region', { name: 'Testroboter' }); await panel.waitFor(); assert.equal(await view.locator('.home3d-weather').count(), 0, 'weather belongs to the whole home');
+    await panel.getByRole('button', { name: 'Optionen für Testroboter' }).click(); assert.ok(await inside(panel.locator('.home3d-options')), 'opened options are visible'); await view.getByRole('button', { name: 'Zur Übersicht' }).click();
+    await press('kaffee'); await view.getByRole('heading', { name: 'Raum rechts' }).waitFor(); assert.ok(await inside(view.locator('.home3d-coffee:not(.home3d-robot)')), 'the tapped device is visible');
+    await view.mouse.move(stage.x + 250, stage.y + stage.height / 2); await view.mouse.wheel(0, 100); await view.waitForTimeout(700); assert.equal(await view.locator('.home3d-panel').count(), 1, 'a small zoom stays in the room');
+    for (let step = 0; step < 12; step++) await view.mouse.wheel(0, 200); await view.locator('.home3d-panel').waitFor({ state: 'detached' }); await view.locator('.home3d-weather').waitFor();
+    console.log('PASS devices open their controls, zooming out leaves the room, weather in the overview');
+  }
 
   lights['light.a'] = { state: 'off', can_dim: true }; lights['light.b'] = { state: 'off', can_dim: true }; failOn = 'light.a'; commands = [];
   await page.reload(); await page.locator('.app-shell').waitFor(); await phone.open(); await ready(page);

@@ -1,6 +1,7 @@
 import { lightPermissions, trustedHaOrigin } from './home-assistant-control.ts';
 import { coffeePermissions, selectOptions, type CoffeeConfig } from './home-assistant-coffee.ts';
 import { mediaInfo, mediaPermissions, type MediaConfig } from './home-assistant-media.ts';
+import { weatherInfo } from './weather.ts';
 type Identity = (request: Request) => Promise<string | null>;
 type VpcService = { fetch(resource: string, init: RequestInit): Promise<Response> };
 type Config = MediaConfig & CoffeeConfig & { HA_VPC?: VpcService };
@@ -41,7 +42,7 @@ export async function handleHomeAssistantStates(request: Request, config: Config
       if (!body || typeof body !== "object" || !("entity_id" in body) || body.entity_id !== id || !("state" in body) || typeof body.state !== "string" || body.state.length > 255) throw new Error();
       const attributes = 'attributes' in body && body.attributes && typeof body.attributes === 'object' ? body.attributes as Record<string, unknown> : {};
       const brightness = attributes.brightness;
-      return { entity_id: id, state: body.state, ...(controllable.includes(id) ? { controllable: true } : {}), ...(id.startsWith('light.') && canDim(attributes) ? { can_dim: true } : {}), ...(id.startsWith('light.') && Number.isInteger(brightness) && (brightness as number) >= 1 && (brightness as number) <= 255 ? { brightness } : {}), ...(id.startsWith('media_player.') ? { media: mediaInfo(attributes) } : {}), ...(id.startsWith('select.') ? { options: selectOptions(attributes) } : {}) };
+      return { entity_id: id, state: body.state, ...(controllable.includes(id) ? { controllable: true } : {}), ...(id.startsWith('light.') && canDim(attributes) ? { can_dim: true } : {}), ...(id.startsWith('light.') && Number.isInteger(brightness) && (brightness as number) >= 1 && (brightness as number) <= 255 ? { brightness } : {}), ...(id.startsWith('media_player.') ? { media: mediaInfo(attributes) } : {}), ...(id.startsWith('weather.') && weatherInfo(attributes) ? { weather: weatherInfo(attributes) } : {}), ...(id.startsWith('select.') ? { options: selectOptions(attributes) } : {}) };
     }));
     if (results.every(result => result.status === 'rejected')) throw new Error();
     const states = results.map((result, index) => result.status === 'fulfilled' ? result.value : { entity_id: ids[index], state: 'unavailable' });

@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.42.0
+
+Am 26.12.2026 veröffentlicht.
+
+- Ein Tipp auf ein Gerät im 3D-Modell öffnet seine Steuerung: beim Saugroboter das Robotermenü, bei allen anderen Geräten den Raum mit der passenden Karte im Blick. Beim Aufklappen von Optionen scrollt das Menü zu den Inhalten. Die Starttaste für einen gezeichneten Bereich bleibt immer sichtbar.
+- Räume zeigen immer in dieselbe Richtung, die Seite des Wohnungseingangs liegt oben. Wer in einem Raum herauszoomt und loslässt, landet wieder in der Gesamtansicht.
+- Musik von einem anderen Lautsprecher holt jetzt eine beschriftete Taste. Das geht auch mit Musik, die außerhalb von Music Assistant gestartet wurde: Dann läuft der Titel an derselben Stelle weiter und danach folgt ähnliche Musik. Die ursprüngliche Warteschlange ist in diesem Fall nicht übertragbar.
+- Beim Saugroboter steht die gereinigte Fläche im Vordergrund. Der Prozentwert ist eine Schätzung des Roboters, die springt und nicht den Anteil des Raums angibt. Er steht nur noch als solche im Robotermenü.
+- Die Gesamtansicht zeigt oben links das aktuelle Wetter aus Home Assistant, sobald eine Wetter-Entität freigegeben ist.
+
 ## 0.41.0
 
 Am 26.12.2026 veröffentlicht.

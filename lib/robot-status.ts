@@ -25,12 +25,14 @@ export function robotStatus(robot: VacuumState | null): DeviceStatus {
   const amount = (value: string | undefined) => value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
   const share = amount(values.progress), area = amount(values.area), battery = amount(values.battery);
   if (active && area) list.push(`${Math.round(area)} m²`);
+  // The robot's own guess; it jumps and says nothing about how much of the room is done, so it is neither a bar nor a badge.
+  if (active && share) list.push(`laut Roboter etwa ${Math.round(Math.min(100, share))} %`);
   if (battery !== null) list.push(`Akku ${Math.round(battery)} %`);
   if (!active && values.drying === 'on') list.push('Mopp trocknet');
   // The status sensor may lag behind; a moving robot is never shown as charging.
   const stale = robotBusy(robot) && /^(charging|charging_complete|charging_problem|emptying_the_bin)$/.test(values.status ?? '');
   const label = state === 'paused' || state === 'error' || stale ? states[state] ?? readable(state) : details[values.status] ?? states[state] ?? readable(state);
-  return { known: true, active, attention: state === 'error' || problem.length > 0, label: problem[0] ?? label, details: [...(problem.length ? [label] : []), ...problem.slice(1), ...list], progress: active && share !== null ? Math.max(0, Math.min(100, share)) : null, badge: active && share ? `${Math.round(share)} %` : null };
+  return { known: true, active, attention: state === 'error' || problem.length > 0, label: problem[0] ?? label, details: [...(problem.length ? [label] : []), ...problem.slice(1), ...list], progress: null, badge: active && area ? `${Math.round(area)} m²` : null };
 }
 
 type Place = { rooms: { id: number; name: string }[]; routines: { id: number; name: string }[] } | null;

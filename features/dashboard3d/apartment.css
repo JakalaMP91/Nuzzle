@@ -199,3 +199,10 @@
   .home3d-grip { flex: none; display: grid; place-items: center; height: 24px; margin-bottom: -10px; touch-action: none; cursor: ns-resize; } .home3d-grip::before { content: ""; width: 56px; height: 5px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 42%, transparent); transition: background .15s, width .15s; }
   .home3d-grip:active::before { width: 76px; background: var(--primary); } .home3d-grip:focus-visible { outline: 3px solid var(--ring); outline-offset: -4px; border-radius: 26px; } .home3d-panel header { touch-action: none; user-select: none; }
 }
+
+/* Drawing an area: the start button stays in sight, the choices above it scroll. */
+.home3d-panel > .home3d-zone { overflow-y: auto; overscroll-behavior: contain; padding: 0 12px 12px; } .home3d .home3d-zone > .home3d-start { position: sticky; bottom: 0; z-index: 1; }
+.home3d-panel :is(.home3d-options, .home3d-more, .home3d-link, .home3d-machine) { scroll-margin: 12px; }
+.home3d .home3d-take { display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 48px; margin-top: 6px; padding: 5px 12px; border-radius: 13px; text-align: left; background: color-mix(in srgb, var(--music) 18%, transparent); } .home3d-take svg { color: var(--music); } .home3d-take span { min-width: 0; } .home3d-take :is(strong, small) { display: block; } .home3d-take strong { font-size: .84rem; line-height: 1.25; } .home3d-take small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .74rem; color: var(--soft); }
+.home3d-status .home3d-weather { gap: .35rem; padding-right: .75rem; white-space: nowrap; border-right: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); } .home3d-weather svg { width: 19px; height: 19px; } .home3d-weather small { font-size: .78rem; font-weight: 500; color: var(--soft); }
+@media (max-width: 700px) { .home3d-weather small { display: none; } .home3d-status .home3d-weather { padding: 0 .55rem 0 .7rem; } .home3d-status .home3d-weather + p { padding: 0 .6rem; white-space: nowrap; } .home3d-weather + p b { display: none; } }

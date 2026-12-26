@@ -1,8 +1,9 @@
 import { lampEntity } from './dashboard-anchors.ts';
 import type { MediaInfo, MediaItem } from './home-assistant-media.ts';
+import type { Weather } from './weather.ts';
 import type { MusicAnswer } from './home-assistant-music.ts';
 
-export type DashboardState = { media?: MediaInfo; options?: string[]; entity_id: string; state: string; controllable?: boolean; can_dim?: boolean; brightness?: number };
+export type DashboardState = { media?: MediaInfo; weather?: Weather; options?: string[]; entity_id: string; state: string; controllable?: boolean; can_dim?: boolean; brightness?: number };
 
 export async function readDashboardStates(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<DashboardState[]> {
   const response = await fetcher('/api/home-assistant/states', { method: 'GET', cache: 'no-store', signal });
@@ -12,7 +13,7 @@ export async function readDashboardStates(fetcher: typeof fetch = fetch, signal?
     !body.states.every((entry: unknown) => entry && typeof entry === 'object' && 'entity_id' in entry && typeof entry.entity_id === 'string' && 'state' in entry && typeof entry.state === 'string')) {
     throw new Error('Ungültige Antwort von Home Assistant.');
   }
-  return body.states.map(({ entity_id, state, controllable, can_dim, brightness, media, options }: DashboardState) => ({ entity_id, state, ...(controllable === true && (lampEntity.test(entity_id) || /^(media_player|select|button)\./.test(entity_id)) ? { controllable: true } : {}), ...(can_dim === true && entity_id.startsWith('light.') ? { can_dim: true } : {}), ...(entity_id.startsWith('light.') && Number.isInteger(brightness) && brightness! >= 1 && brightness! <= 255 ? {brightness} : {}), ...(entity_id.startsWith('media_player.') && Array.isArray(media?.can) ? {media} : {}), ...(entity_id.startsWith('select.') && Array.isArray(options) ? {options: options.filter(option => typeof option === 'string')} : {}) }));
+  return body.states.map(({ entity_id, state, controllable, can_dim, brightness, media, options, weather }: DashboardState) => ({ entity_id, state, ...(entity_id.startsWith('weather.') && typeof weather?.temperature === 'number' ? { weather } : {}), ...(controllable === true && (lampEntity.test(entity_id) || /^(media_player|select|button)\./.test(entity_id)) ? { controllable: true } : {}), ...(can_dim === true && entity_id.startsWith('light.') ? { can_dim: true } : {}), ...(entity_id.startsWith('light.') && Number.isInteger(brightness) && brightness! >= 1 && brightness! <= 255 ? {brightness} : {}), ...(entity_id.startsWith('media_player.') && Array.isArray(media?.can) ? {media} : {}), ...(entity_id.startsWith('select.') && Array.isArray(options) ? {options: options.filter(option => typeof option === 'string')} : {}) }));
 }
 
 export type CoffeeCommand = { machine: string } & ({ action: 'mode'; mode: string } | { action: 'profile'; profile: string } | { action: 'start'; mode: string; profile?: string } | { action: 'stop' });
